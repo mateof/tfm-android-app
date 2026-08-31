@@ -1,6 +1,7 @@
 package com.mateof.tfm.ui.screens.transfers
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -21,6 +22,9 @@ import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Stop
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -34,7 +38,9 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
@@ -60,6 +66,21 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import javax.inject.Inject
+
+/**
+ * The subsets the "limpiar" action can remove. `states` is the filter the API
+ * takes; null means every finished entry, queued and paused ones included.
+ */
+enum class ClearScope(val label: String, val states: String?, val done: String) {
+    COMPLETED("Solo completadas", "completed", "Completadas eliminadas"),
+    FAILED("Solo fallidas", "failed", "Fallidas eliminadas"),
+    COMPLETED_AND_FAILED(
+        "Completadas y fallidas",
+        "completed,failed",
+        "Completadas y fallidas eliminadas"
+    ),
+    ALL_FINISHED("Todas las terminadas", null, "Lista de terminadas vaciada")
+}
 
 @HiltViewModel
 class TransfersViewModel @Inject constructor(
@@ -93,7 +114,13 @@ class TransfersViewModel @Inject constructor(
     fun pauseAll() = exec { apiCall { api.pauseDownloads() } }
     fun resumeAll() = exec { apiCall { api.resumeDownloads() } }
     fun stopAll() = exec { apiCall { api.stopDownloads() } }
-    fun clearFinished() = exec { apiCall { api.clear("all") } }
+    fun clear(scope: ClearScope) {
+        viewModelScope.launch {
+            runCatching { apiCall { api.clear("all", scope.states) } }
+                .onSuccess { _snackbar.value = scope.done }
+                .onFailure { e -> _snackbar.value = e.userMessage() }
+        }
+    }
     fun pause(t: TransferDto) { t.id?.let { id -> exec { apiCallNullable { api.pause(id) } } } }
     fun cancel(t: TransferDto) { t.id?.let { id -> exec { apiCallNullable { api.cancel(id) } } } }
     fun retry(t: TransferDto) { t.id?.let { id -> exec { apiCallNullable { api.retry(id) } } } }
@@ -137,8 +164,28 @@ fun TransfersScreen(navController: NavHostController, vm: TransfersViewModel = h
                     IconButton(onClick = vm::stopAll) {
                         Icon(Icons.Outlined.Stop, "Detener todo")
                     }
-                    IconButton(onClick = vm::clearFinished) {
-                        Icon(Icons.Outlined.ClearAll, "Limpiar terminadas")
+                    Box {
+                        var clearMenu by remember { mutableStateOf(false) }
+                        IconButton(onClick = { clearMenu = true }) {
+                            Icon(Icons.Outlined.ClearAll, "Limpiar terminadas")
+                        }
+                        DropdownMenu(
+                            expanded = clearMenu,
+                            onDismissRequest = { clearMenu = false }
+                        ) {
+                            ClearScope.entries.forEach { scope ->
+                                // The catch-all sits apart: it also takes
+                                // the paused and queued entries with it.
+                                if (scope == ClearScope.ALL_FINISHED) HorizontalDivider()
+                                DropdownMenuItem(
+                                    text = { Text(scope.label) },
+                                    onClick = {
+                                        clearMenu = false
+                                        vm.clear(scope)
+                                    }
+                                )
+                            }
+                        }
                     }
                 }
             )

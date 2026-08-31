@@ -74,8 +74,13 @@ interface TransfersApi {
     suspend fun retry(@Path("id") id: String): ApiEnvelope<Unit>
 
     // Both clear endpoints answer with the snapshot left after the cleanup.
+    // `states` narrows the cleanup to those states (comma separated); without
+    // it every finished entry goes, paused and queued ones included.
     @POST("api/v1/transfers/clear")
-    suspend fun clear(@Query("scope") scope: String = "all"): ApiEnvelope<TransfersSnapshotDto>
+    suspend fun clear(
+        @Query("scope") scope: String = "all",
+        @Query("states") states: String? = null
+    ): ApiEnvelope<TransfersSnapshotDto>
 
     @POST("api/v1/transfers/queue/clear")
     suspend fun clearQueue(

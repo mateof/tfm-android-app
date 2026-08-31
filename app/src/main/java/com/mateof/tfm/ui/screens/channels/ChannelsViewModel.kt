@@ -27,8 +27,6 @@ import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.buildJsonObject
 import javax.inject.Inject
 
 enum class ChannelsTab(val label: String) {
@@ -100,34 +98,13 @@ class ChannelsViewModel @Inject constructor(
         viewModelScope.launch {
             runCatching { apiCall { configApi.get() } }
                 .onSuccess { c ->
-                    _state.value = _state.value.copy(showHidden = c.showHiddenChannels ?: false)
-                }
-        }
-    }
-
-    /**
-     * Flips the server-wide "show hidden channels" setting. It is shared with
-     * the web, so this changes what every client sees.
-     */
-    fun setShowHidden(value: Boolean) {
-        viewModelScope.launch {
-            _state.value = _state.value.copy(busy = true)
-            val body = buildJsonObject { put("showHiddenChannels", JsonPrimitive(value)) }
-            runCatching { apiCall { configApi.patch(body) } }
-                .onSuccess { c ->
-                    _state.value = _state.value.copy(
-                        busy = false,
-                        showHidden = c.showHiddenChannels ?: value,
-                        snackbar = if (value) {
-                            "Mostrando también los canales ocultos"
-                        } else {
-                            "Los canales ocultos quedan fuera de las listas"
-                        }
-                    )
-                    load()
-                }
-                .onFailure { e ->
-                    _state.value = _state.value.copy(busy = false, snackbar = e.userMessage())
+                    val show = c.showHiddenChannels ?: false
+                    _state.value = _state.value.copy(showHidden = show)
+                    // The setting can be switched off from Ajustes or the web
+                    // while the Ocultos tab is open; that tab is then gone.
+                    if (!show && _state.value.tab == ChannelsTab.HIDDEN) {
+                        setTab(ChannelsTab.MINE)
+                    }
                 }
         }
     }

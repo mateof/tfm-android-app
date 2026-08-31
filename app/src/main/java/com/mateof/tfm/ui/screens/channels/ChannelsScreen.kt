@@ -42,7 +42,6 @@ import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
@@ -149,24 +148,6 @@ fun ChannelsScreen(navController: NavHostController, vm: ChannelsViewModel = hil
                     style = MaterialTheme.typography.headlineSmall,
                     modifier = Modifier.weight(1f)
                 )
-                // Server-wide setting, so the icon reflects what every client
-                // sees, not a local preference.
-                val showHidden = state.showHidden == true
-                IconButton(
-                    onClick = { vm.setShowHidden(!showHidden) },
-                    enabled = state.showHidden != null
-                ) {
-                    Icon(
-                        if (showHidden) Icons.Outlined.Visibility else Icons.Outlined.VisibilityOff,
-                        contentDescription = if (showHidden) {
-                            "Ocultar los canales marcados como ocultos"
-                        } else {
-                            "Mostrar los canales ocultos"
-                        },
-                        tint = if (showHidden) MaterialTheme.colorScheme.primary
-                        else LocalContentColor.current
-                    )
-                }
                 IconButton(onClick = { showJoin = true }) {
                     Icon(Icons.Outlined.GroupAdd, contentDescription = "Unirse por invitación")
                 }
@@ -187,11 +168,16 @@ fun ChannelsScreen(navController: NavHostController, vm: ChannelsViewModel = hil
             )
 
             Spacer(Modifier.height(8.dp))
+            // "Ocultos" is only reachable while the server-wide setting allows
+            // showing hidden channels; it lives in Ajustes, not here.
+            val tabs = ChannelsTab.entries.filter {
+                it != ChannelsTab.HIDDEN || state.showHidden == true
+            }
             ScrollableTabRow(
-                selectedTabIndex = state.tab.ordinal,
+                selectedTabIndex = tabs.indexOf(state.tab).coerceAtLeast(0),
                 edgePadding = 8.dp
             ) {
-                ChannelsTab.entries.forEach { t ->
+                tabs.forEach { t ->
                     Tab(
                         selected = state.tab == t,
                         onClick = { vm.setTab(t) },
@@ -319,7 +305,8 @@ fun ChannelsScreen(navController: NavHostController, vm: ChannelsViewModel = hil
                         if (channel.isHidden) {
                             "Volverá a aparecer en todas las listas"
                         } else {
-                            "Se quita de las listas; lo tendrás en la pestaña Ocultos"
+                            "Se quita de las listas; para verlo, activa los canales " +
+                                "ocultos en Ajustes"
                         }
                     )
                 },
