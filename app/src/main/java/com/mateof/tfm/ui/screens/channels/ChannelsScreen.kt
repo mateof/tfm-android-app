@@ -73,6 +73,7 @@ import androidx.navigation.NavHostController
 import coil.compose.AsyncImage
 import com.mateof.tfm.core.Format
 import com.mateof.tfm.data.model.ChannelDto
+import com.mateof.tfm.data.model.ChannelRefreshResultDto
 import com.mateof.tfm.data.model.SharedCollectionDto
 import com.mateof.tfm.data.repo.MediaUrls
 import com.mateof.tfm.ui.components.ConfirmDialog
@@ -399,10 +400,67 @@ fun ChannelsScreen(navController: NavHostController, vm: ChannelsViewModel = hil
                     DetailLine("Documentos", d.documentCount?.toString() ?: "-")
                     DetailLine("Indexando ahora", if (d.isRefreshing == true) "Sí" else "No")
                     DetailLine("Oculto", if (d.isHidden) "Sí" else "No")
+                    state.detailsScan?.let { scan ->
+                        HorizontalDivider(Modifier.padding(vertical = 8.dp))
+                        Text(
+                            if (scan.failed) "Último escaneo (falló)" else "Último escaneo",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                        Spacer(Modifier.height(4.dp))
+                        if (scan.total == 0) {
+                            Text(
+                                "No añadió nada nuevo",
+                                style = MaterialTheme.typography.bodyMedium
+                            )
+                        } else {
+                            ScanCountLines(scan)
+                        }
+                    }
                 }
             },
             confirmButton = {
                 TextButton(onClick = vm::dismissDetails) { Text("Cerrar") }
+            }
+        )
+    }
+
+    state.scanSummary?.let { summary ->
+        val scan = summary.result
+        AlertDialog(
+            onDismissRequest = vm::dismissScanSummary,
+            title = {
+                Text(
+                    if (scan.failed) {
+                        "«${summary.channelName}»: el escaneo falló"
+                    } else {
+                        "«${summary.channelName}» indexado"
+                    }
+                )
+            },
+            text = {
+                Column {
+                    if (scan.total == 0) {
+                        Text(
+                            if (scan.failed) {
+                                "No llegó a indexar nada antes de fallar."
+                            } else {
+                                "No había ficheros nuevos que añadir."
+                            }
+                        )
+                    } else {
+                        if (scan.failed) {
+                            Text("Se indexó esto antes de fallar:")
+                            Spacer(Modifier.height(8.dp))
+                        }
+                        ScanCountLines(scan)
+                        HorizontalDivider(Modifier.padding(vertical = 8.dp))
+                        DetailLine("Total", scan.total.toString())
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = vm::dismissScanSummary) { Text("Cerrar") }
             }
         )
     }
@@ -645,6 +703,19 @@ private fun SharedRow(share: SharedCollectionDto, onMore: () -> Unit) {
             Icon(Icons.Outlined.Info, contentDescription = "Acciones")
         }
     }
+}
+
+/**
+ * The per-type breakdown of a scan. Types the scan did not add are still
+ * listed, so "0 fotos" reads as "it looked and found none" rather than
+ * leaving the reader wondering whether photos were scanned at all.
+ */
+@Composable
+private fun ScanCountLines(scan: ChannelRefreshResultDto) {
+    DetailLine("Vídeos", "+${scan.videos}")
+    DetailLine("Audios", "+${scan.audios}")
+    DetailLine("Fotos", "+${scan.photos}")
+    DetailLine("Documentos", "+${scan.documents}")
 }
 
 @Composable

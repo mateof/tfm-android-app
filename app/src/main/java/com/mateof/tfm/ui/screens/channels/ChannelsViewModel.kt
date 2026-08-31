@@ -12,6 +12,7 @@ import com.mateof.tfm.data.api.SharesApi
 import com.mateof.tfm.data.api.TransfersApi
 import com.mateof.tfm.data.model.ChannelDto
 import com.mateof.tfm.data.model.ChannelFoldersDto
+import com.mateof.tfm.data.model.ChannelRefreshResultDto
 import com.mateof.tfm.data.model.CreateChannelRequest
 import com.mateof.tfm.data.model.LeaveChannelRequest
 import com.mateof.tfm.data.model.RefreshChannelRequest
@@ -21,6 +22,7 @@ import com.mateof.tfm.data.prefs.ServerPreferences
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.debounce
@@ -37,6 +39,9 @@ enum class ChannelsTab(val label: String) {
     HIDDEN("Ocultos"),
     SHARED("Compartidos")
 }
+
+/** A finished scan, ready to be shown to whoever asked for it. */
+data class ScanSummary(val channelName: String, val result: ChannelRefreshResultDto)
 
 data class ChannelsUiState(
     val loading: Boolean = false,
@@ -63,8 +68,20 @@ data class ChannelsUiState(
     val scanOptions: RefreshChannelRequest = RefreshChannelRequest(),
     // Server-wide setting: when off, hidden channels are filtered out of every
     // list (the server does the filtering). Null until the config is read.
-    val showHidden: Boolean? = null
+    val showHidden: Boolean? = null,
+    // Channels whose scan we are waiting on, so a second tap does not start a
+    // second watcher for the same channel.
+    val scanning: Set<Long> = emptySet(),
+    // Set when a watched scan finishes, and shown as the summary dialog.
+    val scanSummary: ScanSummary? = null,
+    // The last scan of the channel open in the details dialog, if any.
+    val detailsScan: ChannelRefreshResultDto? = null
 )
+
+// The scan has no push channel, so its end is found by polling.
+private const val SCAN_POLL_INTERVAL_MS = 3_000L
+private const val SCAN_WATCH_TIMEOUT_MS = 30 * 60 * 1000L
+private const val SCAN_POLL_MAX_FAILURES = 5
 
 @OptIn(FlowPreview::class)
 @HiltViewModel
@@ -343,12 +360,18 @@ class ChannelsViewModel @Inject constructor(
                 // Ignore "already exists": we only want to guarantee the index.
                 runCatching { apiCallNullable { api.createDatabase(channel.id.toString()) } }
             }
+            // What the previous scan left behind. The server starts the scan
+            // asynchronously, so the first poll can land before the channel is
+            // flagged as refreshing; without this the old summary would be read
+            // as if it were this run's.
+            val previous = lastScanFinishedAt(channel.id)
             runCatching { apiCallNullable { api.refresh(channel.id.toString(), options) } }
                 .onSuccess {
                     _state.value = _state.value.copy(
                         busy = false,
                         snackbar = "Indexando «${channel.name}» en segundo plano"
                     )
+                    watchScan(channel, previous)
                     load()
                 }
                 .onFailure { e ->
@@ -361,9 +384,69 @@ class ChannelsViewModel @Inject constructor(
                             e.userMessage()
                         }
                     )
-                    if (running) load()
+                    if (running) {
+                        watchScan(channel, previous)
+                        load()
+                    }
                 }
         }
+    }
+
+    private suspend fun lastScanFinishedAt(id: Long): String? =
+        runCatching { apiCallNullable { api.refreshResult(id.toString()) } }
+            .getOrNull()?.finishedAt
+
+    /**
+     * Waits for a background scan to end and then reports what it indexed.
+     * There is no push for this, so the refreshing flag is polled; a server
+     * without the result endpoint simply yields no summary.
+     */
+    private fun watchScan(channel: ChannelDto, previous: String?) {
+        val id = channel.id
+        if (id in _state.value.scanning) return
+        _state.value = _state.value.copy(scanning = _state.value.scanning + id)
+        viewModelScope.launch {
+            val deadline = System.currentTimeMillis() + SCAN_WATCH_TIMEOUT_MS
+            var summary: ChannelRefreshResultDto? = null
+            var failures = 0
+            try {
+                while (System.currentTimeMillis() < deadline) {
+                    delay(SCAN_POLL_INTERVAL_MS)
+                    val running = runCatching { apiCall { api.isRefreshing(id.toString()) } }
+                        .getOrNull()
+                    // A dropped poll is a blip, not a finished scan; only give
+                    // up once they keep failing.
+                    if (running == null) {
+                        failures++
+                        if (failures >= SCAN_POLL_MAX_FAILURES) break
+                        continue
+                    }
+                    failures = 0
+                    if (running) continue
+
+                    val result = runCatching { apiCallNullable { api.refreshResult(id.toString()) } }
+                        .getOrNull()
+                    // Older servers have no result endpoint: stop quietly rather
+                    // than poll to the deadline for something that never comes.
+                    if (result == null) break
+                    if (result.finishedAt != previous) {
+                        summary = result
+                        break
+                    }
+                }
+            } finally {
+                _state.value = _state.value.copy(
+                    scanning = _state.value.scanning - id,
+                    scanSummary = summary?.let { ScanSummary(channel.name ?: "", it) }
+                        ?: _state.value.scanSummary
+                )
+                load()
+            }
+        }
+    }
+
+    fun dismissScanSummary() {
+        _state.value = _state.value.copy(scanSummary = null)
     }
 
     fun createChannel(title: String) {
@@ -420,13 +503,24 @@ class ChannelsViewModel @Inject constructor(
     fun showDetails(channel: ChannelDto) {
         viewModelScope.launch {
             runCatching { apiCall { api.details(channel.id.toString()) } }
-                .onSuccess { d -> _state.value = _state.value.copy(details = d) }
+                .onSuccess { d ->
+                    _state.value = _state.value.copy(details = d, detailsScan = null)
+                    // Best effort: an older server has no result endpoint, and a
+                    // channel not scanned since startup has no result at all.
+                    runCatching { apiCallNullable { api.refreshResult(channel.id.toString()) } }
+                        .getOrNull()
+                        ?.let { r ->
+                            if (_state.value.details?.id == channel.id) {
+                                _state.value = _state.value.copy(detailsScan = r)
+                            }
+                        }
+                }
                 .onFailure { e -> _state.value = _state.value.copy(snackbar = e.userMessage()) }
         }
     }
 
     fun dismissDetails() {
-        _state.value = _state.value.copy(details = null)
+        _state.value = _state.value.copy(details = null, detailsScan = null)
     }
 
     fun toggleFolder(id: Long) {

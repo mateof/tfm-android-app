@@ -129,6 +129,20 @@ data class RefreshChannelRequest(
     val force: Boolean = false
 )
 
+/** What a finished index refresh added, per media type. */
+@Serializable
+data class ChannelRefreshResultDto(
+    val channelId: String? = null,
+    val startedAt: String? = null,
+    val finishedAt: String? = null,
+    val failed: Boolean = false,
+    val photos: Int = 0,
+    val videos: Int = 0,
+    val audios: Int = 0,
+    val documents: Int = 0,
+    val total: Int = 0
+)
+
 @Serializable
 data class ChannelMessageDto(
     val id: Long = 0,

@@ -5,6 +5,7 @@ import com.mateof.tfm.data.model.ApiFileDto
 import com.mateof.tfm.data.model.ChannelDto
 import com.mateof.tfm.data.model.ChannelFoldersDto
 import com.mateof.tfm.data.model.ChannelMessageDto
+import com.mateof.tfm.data.model.ChannelRefreshResultDto
 import com.mateof.tfm.data.model.CopyMoveRequest
 import com.mateof.tfm.data.model.CreateChannelRequest
 import com.mateof.tfm.data.model.CreateFolderRequest
@@ -85,6 +86,11 @@ interface ChannelsApi {
 
     @GET("api/v1/channels/{id}/refresh")
     suspend fun isRefreshing(@Path("id") id: String): ApiEnvelope<Boolean>
+
+    // Null payload until the channel is scanned at least once since the server
+    // started: the result is a report on that run, not stored history.
+    @GET("api/v1/channels/{id}/refresh/result")
+    suspend fun refreshResult(@Path("id") id: String): ApiEnvelope<ChannelRefreshResultDto?>
 
     @GET("api/v1/channels/{id}/messages")
     suspend fun messages(
