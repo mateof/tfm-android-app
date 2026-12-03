@@ -135,23 +135,22 @@ class PlaylistDetailViewModel @Inject constructor(
     }
 
     private suspend fun resolveTrack(track: PlaylistTrackDto): QueueTrack? {
-        val url: String? = if (track.isLocalFile || !track.directUrl.isNullOrBlank()) {
-            mediaUrls.withKey(track.directUrl)
-        } else {
-            val channelId = track.channelId ?: return null
-            val fileId = track.fileId ?: return null
-            runCatching {
-                apiCall { filesApi.get(channelId, fileId) }
-            }.getOrNull()?.streamUrl?.let { mediaUrls.withKey(it) }
-        }
-        return url?.let {
-            QueueTrack(
-                url = it,
-                title = track.fileName ?: "Pista",
-                artist = track.channelName ?: "Playlist",
-                mediaId = track.fileId ?: it
+        if (track.isLocalFile || !track.directUrl.isNullOrBlank()) {
+            val url = mediaUrls.withKey(track.directUrl) ?: return null
+            val name = track.fileName ?: "Pista"
+            return QueueTrack(
+                url = url,
+                title = name.substringBeforeLast('.').ifBlank { name },
+                artist = track.channelName ?: "Local",
+                localPath = if (track.isLocalFile) track.filePath else null,
+                fileName = name,
+                sizeBytes = track.fileSize
             )
         }
+        val channelId = track.channelId ?: return null
+        val fileId = track.fileId ?: return null
+        val file = runCatching { apiCall { filesApi.get(channelId, fileId) } }.getOrNull() ?: return null
+        return mediaUrls.channelTrack(file, channelId, track.channelName)
     }
 
     fun removeTrack(track: PlaylistTrackDto) {

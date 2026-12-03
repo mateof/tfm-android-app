@@ -18,6 +18,7 @@ data class SystemInfoDto(
     val setupComplete: Boolean = false,
     val webDavRunning: Boolean = false,
     val transfersHubPath: String? = null,
+    val eventsHubPath: String? = null,
     val requiresApiKey: Boolean = false
 )
 
@@ -136,6 +137,8 @@ data class ChannelRefreshResultDto(
     val startedAt: String? = null,
     val finishedAt: String? = null,
     val failed: Boolean = false,
+    val canceled: Boolean = false,
+    val error: String? = null,
     val photos: Int = 0,
     val videos: Int = 0,
     val audios: Int = 0,
@@ -153,7 +156,12 @@ data class ChannelMessageDto(
     val fileName: String? = null,
     val fileSize: Long? = null,
     val mimeType: String? = null,
-    val from: String? = null
+    val from: String? = null,
+    // Seconds, for audio and video.
+    val duration: Int? = null,
+    // Song tags, when Telegram has them.
+    val title: String? = null,
+    val performer: String? = null
 )
 
 @Serializable
@@ -185,7 +193,14 @@ data class ApiFileDto(
     val md5Hash: String? = null,
     val xxHash: String? = null,
     val streamUrl: String? = null,
-    val downloadUrl: String? = null
+    val downloadUrl: String? = null,
+    // v1 media URLs (server 4.x). Older servers leave them null.
+    val contentUrl: String? = null,
+    val contentDownloadUrl: String? = null,
+    val playbackUrl: String? = null,
+    // Small JPEG of a photo or video backed by a single message.
+    val thumbnailUrl: String? = null,
+    val firstMessageId: Long? = null
 )
 
 @Serializable

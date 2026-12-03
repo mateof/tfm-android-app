@@ -65,6 +65,8 @@ class LocalViewModel @Inject constructor(
     @ApplicationContext private val appContext: Context
 ) : ViewModel() {
 
+    val nowPlaying = player.nowPlaying
+
     private val _state = MutableStateFlow(LocalUiState())
     val state = _state.asStateFlow()
 
@@ -244,17 +246,7 @@ class LocalViewModel @Inject constructor(
                     it.isFile && it.category.equals("Audio", true) && it.streamUrl != null
                 }
                 val index = audios.indexOfFirst { it.id == file.id }.coerceAtLeast(0)
-                player.playQueue(
-                    audios.map {
-                        QueueTrack(
-                            url = mediaUrls.withKey(it.streamUrl)!!,
-                            title = it.name,
-                            artist = "Local",
-                            mediaId = it.id
-                        )
-                    },
-                    index
-                )
+                player.playQueue(audios.mapNotNull { mediaUrls.localTrack(it) }, index)
                 PlayAction.AudioStarted
             }
             "video" -> {

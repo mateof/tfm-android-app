@@ -16,6 +16,8 @@ import com.mateof.tfm.data.api.SharesApi
 import com.mateof.tfm.data.api.TransfersApi
 import com.mateof.tfm.data.model.AddTrackRequest
 import com.mateof.tfm.data.model.ApiFileDto
+import com.mateof.tfm.data.model.ChannelRefreshProgressDto
+import com.mateof.tfm.data.signalr.EventsHubClient
 import com.mateof.tfm.data.model.CopyMoveRequest
 import com.mateof.tfm.data.model.CreateFolderRequest
 import com.mateof.tfm.data.model.CreateStrmRequest
@@ -73,7 +75,11 @@ data class FilesUiState(
     // here, from another client or from the web).
     val scanning: Boolean = false,
     // Media types picked the last time the user scanned a channel.
-    val scanOptions: RefreshChannelRequest = RefreshChannelRequest()
+    val scanOptions: RefreshChannelRequest = RefreshChannelRequest(),
+    // Live detail of the running scan (server 4.x): per-type counts, phase, FLOOD_WAIT.
+    val scanProgress: ChannelRefreshProgressDto? = null,
+    // Photos and videos as a grid of thumbnails.
+    val grid: Boolean = false
 )
 
 @HiltViewModel
@@ -90,8 +96,11 @@ class FilesViewModel @Inject constructor(
     private val externalOpener: ExternalOpener,
     private val videoPlayers: VideoPlayers,
     private val prefs: ServerPreferences,
+    private val events: EventsHubClient,
     @ApplicationContext private val appContext: Context
 ) : ViewModel() {
+
+    val nowPlaying = player.nowPlaying
 
     private val channelId: String = savedState.get<String>("channelId") ?: ""
     private val channelName: String = savedState.get<String>("name") ?: ""
@@ -115,9 +124,58 @@ class FilesViewModel @Inject constructor(
                 _state.value = _state.value.copy(scanOptions = options)
             }
         }
+        viewModelScope.launch {
+            prefs.filesGrid.collect { g -> _state.value = _state.value.copy(grid = g) }
+        }
+        // Live scan progress pushed by /hubs/events (server 4.x).
+        viewModelScope.launch {
+            events.refreshProgress.collect { map ->
+                val p = map[channelId] ?: return@collect
+                _state.value = _state.value.copy(scanning = true, scanProgress = p)
+                if (scanJob?.isActive != true) watchScan(announceStart = true)
+            }
+        }
+        viewModelScope.launch {
+            events.refreshed.collect { e ->
+                if (e.channelId != channelId) return@collect
+                val r = e.result
+                scanJob?.cancel()
+                _state.value = _state.value.copy(
+                    scanning = false,
+                    scanProgress = null,
+                    needsIndex = false,
+                    snackbar = when {
+                        r == null -> "Escaneo del canal terminado"
+                        r.canceled -> "Escaneo cancelado · ${r.total} ficheros nuevos"
+                        r.failed -> "El escaneo falló" + (r.error?.let { ": $it" } ?: "")
+                        r.total == 0 -> "Escaneo terminado: nada nuevo"
+                        else -> "Escaneo terminado: ${r.total} ficheros nuevos"
+                    }
+                )
+                load()
+            }
+        }
         // A scan may already be running (started from the web or another
         // screen); pick it up so the banner and the auto-reload work.
         watchScan(announceStart = false)
+    }
+
+    fun toggleGrid() {
+        viewModelScope.launch { prefs.saveFilesGrid(!_state.value.grid) }
+    }
+
+    /** Asks the server to stop the running scan; the end arrives like a normal finish. */
+    fun cancelScan() {
+        viewModelScope.launch {
+            runCatching { apiCallNullable { channelsApi.cancelRefresh(channelId) } }
+                .onSuccess {
+                    _state.value = _state.value.copy(
+                        snackbar = "Cancelando el escaneo…",
+                        scanProgress = _state.value.scanProgress?.copy(cancelRequested = true)
+                    )
+                }
+                .onFailure { e -> notify(e.userMessage()) }
+        }
     }
 
     val path: String get() = currentPath
@@ -274,6 +332,11 @@ class FilesViewModel @Inject constructor(
                     if (!_state.value.scanning) {
                         _state.value = _state.value.copy(scanning = true)
                     }
+                    // Without the events hub, read the detail ourselves (404 on old servers).
+                    if (!events.isConnected) {
+                        runCatching { apiCallNullable { channelsApi.refreshProgress(channelId) } }
+                            .getOrNull()?.let { _state.value = _state.value.copy(scanProgress = it) }
+                    }
                     // Show what has been indexed so far without user action.
                     if (polls % RELOAD_EVERY_POLLS == 0) load()
                 } else {
@@ -286,8 +349,10 @@ class FilesViewModel @Inject constructor(
             }
             _state.value = _state.value.copy(
                 scanning = false,
+                scanProgress = null,
                 needsIndex = if (finished) false else _state.value.needsIndex,
-                snackbar = if (finished) "Escaneo del canal terminado" else _state.value.snackbar
+                // With the hub, ChannelRefreshed brings the counts; don't announce it twice.
+                snackbar = if (finished && !events.isConnected) "Escaneo del canal terminado" else _state.value.snackbar
             )
             if (finished) load()
         }
@@ -516,14 +581,7 @@ class FilesViewModel @Inject constructor(
                 }
                 val index = audios.indexOfFirst { it.id == file.id }.coerceAtLeast(0)
                 player.playQueue(
-                    audios.map {
-                        QueueTrack(
-                            url = mediaUrls.withKey(it.streamUrl)!!,
-                            title = it.name,
-                            artist = channelName,
-                            mediaId = it.id
-                        )
-                    },
+                    audios.mapNotNull { mediaUrls.channelTrack(it, channelId, channelName) },
                     index
                 )
                 PlayAction.AudioStarted
@@ -533,7 +591,7 @@ class FilesViewModel @Inject constructor(
                 when {
                     url == null -> PlayAction.None
                     videoPlayers.launchExternal(url, file.name) -> PlayAction.HandedOff
-                    else -> PlayAction.OpenVideo(url, file.name)
+                    else -> PlayAction.OpenVideo(url, file.name, channelId, file.id)
                 }
             }
             "photo" -> {
@@ -614,6 +672,11 @@ sealed interface PlayAction {
 
     /** Playback already started elsewhere (external video app). */
     data object HandedOff : PlayAction
-    data class OpenVideo(val url: String, val title: String) : PlayAction
+    data class OpenVideo(
+        val url: String,
+        val title: String,
+        val channelId: String? = null,
+        val fileId: String? = null
+    ) : PlayAction
     data class OpenImage(val url: String, val title: String) : PlayAction
 }

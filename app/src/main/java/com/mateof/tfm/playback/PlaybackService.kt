@@ -23,6 +23,9 @@ class PlaybackService : MediaSessionService() {
     @Inject
     lateinit var prefs: ServerPreferences
 
+    @Inject
+    lateinit var tracker: PlaybackTracker
+
     private var mediaSession: MediaSession? = null
 
     @OptIn(UnstableApi::class)
@@ -63,6 +66,7 @@ class PlaybackService : MediaSessionService() {
         mediaSession = MediaSession.Builder(this, player)
             .setSessionActivity(sessionIntent)
             .build()
+        tracker.attach(player)
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? =
@@ -76,6 +80,7 @@ class PlaybackService : MediaSessionService() {
     }
 
     override fun onDestroy() {
+        tracker.detach()
         mediaSession?.run {
             player.release()
             release()

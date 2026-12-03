@@ -5,6 +5,9 @@ import com.mateof.tfm.data.api.AuthApi
 import com.mateof.tfm.data.api.ChannelsApi
 import com.mateof.tfm.data.api.ConfigApi
 import com.mateof.tfm.data.api.FilesApi
+import com.mateof.tfm.data.api.LibraryApi
+import com.mateof.tfm.data.api.PlayerApi
+import com.mateof.tfm.data.api.SearchApi
 import com.mateof.tfm.data.api.LocalApi
 import com.mateof.tfm.data.api.PlaylistsApi
 import com.mateof.tfm.data.api.SharesApi
@@ -70,4 +73,7 @@ object AppModule {
     @Provides @Singleton fun provideLocalApi(r: Retrofit): LocalApi = r.create(LocalApi::class.java)
     @Provides @Singleton fun providePlaylistsApi(r: Retrofit): PlaylistsApi = r.create(PlaylistsApi::class.java)
     @Provides @Singleton fun provideSharesApi(r: Retrofit): SharesApi = r.create(SharesApi::class.java)
+    @Provides @Singleton fun provideSearchApi(r: Retrofit): SearchApi = r.create(SearchApi::class.java)
+    @Provides @Singleton fun providePlayerApi(r: Retrofit): PlayerApi = r.create(PlayerApi::class.java)
+    @Provides @Singleton fun provideLibraryApi(r: Retrofit): LibraryApi = r.create(LibraryApi::class.java)
 }

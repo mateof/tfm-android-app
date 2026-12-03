@@ -8,6 +8,8 @@ import com.mateof.tfm.data.model.QrPasswordRequest
 import com.mateof.tfm.data.model.QrSessionDto
 import com.mateof.tfm.data.model.SystemInfoDto
 import com.mateof.tfm.data.model.SystemMetricsDto
+import com.mateof.tfm.data.model.ServerVersionDto
+import com.mateof.tfm.data.model.CapabilitiesDto
 import com.mateof.tfm.data.model.TelegramUserDto
 import kotlinx.serialization.json.JsonObject
 import retrofit2.http.Body
@@ -27,6 +29,13 @@ interface SystemApi {
 
     @GET("api/v1/system/metrics")
     suspend fun metrics(): ApiEnvelope<SystemMetricsDto>
+
+    @GET("api/v1/system/version")
+    suspend fun version(@Query("refresh") refresh: Boolean = false): ApiEnvelope<ServerVersionDto>
+
+    // Lives in the legacy mobile API, but it is the one place that lists what the server can do.
+    @GET("api/mobile/capabilities")
+    suspend fun capabilities(): ApiEnvelope<CapabilitiesDto>
 }
 
 interface AuthApi {

@@ -1,5 +1,10 @@
 package com.mateof.tfm.ui.screens.settings
 
+import androidx.compose.material.icons.outlined.NewReleases
+import androidx.compose.material.icons.outlined.Palette
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Switch
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -101,7 +106,13 @@ data class SettingsUiState(
     val appVersion: String = "",
     val update: UpdateUiState = UpdateUiState(),
     val videoPlayer: String = VideoPlayerChoice.INTERNAL,
-    val videoApps: List<VideoPlayers.PlayerApp> = emptyList()
+    val videoApps: List<VideoPlayers.PlayerApp> = emptyList(),
+    val themeMode: String = "dark",
+    val dynamicColor: Boolean = false,
+    val serverNotifications: Boolean = true,
+    // GitHub releases of the server, as the server itself reports them (4.x).
+    val serverVersion: com.mateof.tfm.data.model.ServerVersionDto? = null,
+    val features: Set<String> = emptySet()
 )
 
 @HiltViewModel
@@ -111,8 +122,13 @@ class SettingsViewModel @Inject constructor(
     private val configApi: ConfigApi,
     private val updater: com.mateof.tfm.update.AppUpdater,
     private val videoPlayers: VideoPlayers,
-    private val prefs: ServerPreferences
+    private val prefs: ServerPreferences,
+    private val capabilities: com.mateof.tfm.data.repo.ServerCapabilities
 ) : ViewModel() {
+
+    fun setThemeMode(mode: String) = viewModelScope.launch { prefs.saveThemeMode(mode) }
+    fun setDynamicColor(on: Boolean) = viewModelScope.launch { prefs.saveDynamicColor(on) }
+    fun setServerNotifications(on: Boolean) = viewModelScope.launch { prefs.saveServerNotifications(on) }
 
     private val _state = MutableStateFlow(
         SettingsUiState(
@@ -126,6 +142,15 @@ class SettingsViewModel @Inject constructor(
 
     init {
         load()
+        viewModelScope.launch {
+            prefs.themeMode.collect { _state.value = _state.value.copy(themeMode = it) }
+        }
+        viewModelScope.launch {
+            prefs.dynamicColor.collect { _state.value = _state.value.copy(dynamicColor = it) }
+        }
+        viewModelScope.launch {
+            prefs.serverNotifications.collect { _state.value = _state.value.copy(serverNotifications = it) }
+        }
         viewModelScope.launch {
             prefs.videoPlayer.collect { _state.value = _state.value.copy(videoPlayer = it) }
         }
@@ -144,6 +169,9 @@ class SettingsViewModel @Inject constructor(
                     val info = async { runCatching { apiCall { systemApi.info() } }.getOrNull() }
                     val user = async { runCatching { apiCall { authApi.me() } }.getOrNull() }
                     val config = async { runCatching { apiCall { configApi.get() } }.getOrNull() }
+                    val version = async { runCatching { apiCall { systemApi.version() } }.getOrNull() }
+                    val caps = async { capabilities.refresh(force = true) }
+                    _state.value = _state.value.copy(serverVersion = version.await(), features = caps.await())
                     Triple(info.await(), user.await(), config.await())
                 }
             }.onSuccess { (info, user, config) ->
@@ -283,11 +311,18 @@ fun SettingsScreen(navController: NavHostController, vm: SettingsViewModel = hil
     }
 
     Scaffold(
+        containerColor = androidx.compose.ui.graphics.Color.Transparent,
         snackbarHost = { SnackbarHost(snackbarHostState) },
-        topBar = { TopAppBar(title = { Text("Ajustes") }) }
+        topBar = {
+            com.mateof.tfm.ui.components.ScreenHeader(
+                "Ajustes",
+                subtitle = "App ${state.appVersion}",
+                onBack = { navController.popBackStack() }
+            )
+        }
     ) { padding ->
         when {
-            state.loading -> LoadingBox(modifier = Modifier.padding(padding), label = "Cargando…")
+            state.loading -> com.mateof.tfm.ui.components.SkeletonList(modifier = Modifier.padding(padding))
             state.error != null -> ErrorState(
                 state.error!!,
                 modifier = Modifier.padding(padding),
@@ -300,9 +335,90 @@ fun SettingsScreen(navController: NavHostController, vm: SettingsViewModel = hil
                     .verticalScroll(rememberScrollState())
                     .padding(16.dp)
             ) {
+                // --------------------------------------------------- appearance
+                SectionCard(icon = { Icon(Icons.Outlined.Palette, null) }, title = "Apariencia") {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf("dark" to "Oscuro", "light" to "Claro", "system" to "Sistema").forEach { (v, label) ->
+                            FilterChip(
+                                selected = state.themeMode == v,
+                                onClick = { vm.setThemeMode(v) },
+                                label = { Text(label) }
+                            )
+                        }
+                    }
+                    if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
+                        Row(
+                            Modifier.fillMaxWidth().padding(top = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text("Color dinámico", style = MaterialTheme.typography.bodyLarge)
+                                Text(
+                                    "Usa los colores de tu fondo de pantalla",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Switch(checked = state.dynamicColor, onCheckedChange = vm::setDynamicColor)
+                        }
+                    }
+                    Row(
+                        Modifier.fillMaxWidth().padding(top = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text("Avisos del servidor", style = MaterialTheme.typography.bodyLarge)
+                            Text(
+                                "Descargas terminadas, errores y otros avisos en tiempo real",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Switch(checked = state.serverNotifications, onCheckedChange = vm::setServerNotifications)
+                    }
+                }
+
+                Spacer(Modifier.height(16.dp))
+
                 // --------------------------------------------------- server
                 SectionCard(icon = { Icon(Icons.Outlined.Dns, null) }, title = "Servidor") {
                     InfoLine("URL", state.serverUrl)
+                    state.serverVersion?.let { v ->
+                        InfoLine("Versión", (v.currentVersion ?: "-") + if (v.isDevVersion) " (dev)" else "")
+                        val latest = if (v.isDevVersion) v.latestDev else v.latestRelease
+                        val hasNew = if (v.isDevVersion) v.hasNewDev else v.hasNewRelease
+                        if (hasNew && latest != null) {
+                            val uriHandler = androidx.compose.ui.platform.LocalUriHandler.current
+                            Card(
+                                colors = androidx.compose.material3.CardDefaults.cardColors(
+                                    containerColor = MaterialTheme.colorScheme.tertiaryContainer
+                                ),
+                                modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp)
+                            ) {
+                                Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(Icons.Outlined.NewReleases, null, tint = MaterialTheme.colorScheme.onTertiaryContainer)
+                                    Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
+                                        Text(
+                                            "Hay una versión nueva del servidor",
+                                            style = MaterialTheme.typography.titleSmall,
+                                            color = MaterialTheme.colorScheme.onTertiaryContainer
+                                        )
+                                        Text(
+                                            latest.version ?: latest.name ?: "",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onTertiaryContainer
+                                        )
+                                    }
+                                    latest.url?.let { url ->
+                                        TextButton(onClick = { uriHandler.openUri(url) }) { Text("Ver") }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    if (state.features.isNotEmpty()) {
+                        InfoLine("Funciones", "${state.features.size} disponibles")
+                    }
                     state.info?.let { info ->
                         InfoLine("Producto", "${info.product ?: "-"} ${info.version ?: ""}")
                         InfoLine("API", info.apiVersion ?: "-")
@@ -600,10 +716,18 @@ private fun SectionCard(
     title: String,
     content: @Composable () -> Unit
 ) {
-    Card(modifier = Modifier.fillMaxWidth()) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.large,
+        colors = androidx.compose.material3.CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainer
+        )
+    ) {
         Column(modifier = Modifier.padding(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                icon()
+                androidx.compose.runtime.CompositionLocalProvider(
+                    androidx.compose.material3.LocalContentColor provides MaterialTheme.colorScheme.primary
+                ) { icon() }
                 Text(
                     title,
                     style = MaterialTheme.typography.titleMedium,

@@ -15,8 +15,8 @@ android {
         applicationId = "com.mateof.tfm"
         minSdk = 26
         targetSdk = 35
-        versionCode = 16
-        versionName = "0.2.12"
+        versionCode = 17
+        versionName = "0.3.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -118,6 +118,7 @@ dependencies {
 
     // Images
     implementation(libs.coil.compose)
+    implementation(libs.palette)
 
     // Preferences
     implementation(libs.datastore.preferences)

@@ -54,6 +54,10 @@ class ServerPreferences @Inject constructor(
         val SCAN_AUDIO = booleanPreferencesKey("scan_audio")
         val SCAN_VIDEO = booleanPreferencesKey("scan_video")
         val SCAN_PHOTOS = booleanPreferencesKey("scan_photos")
+        val THEME_MODE = stringPreferencesKey("theme_mode")
+        val DYNAMIC_COLOR = booleanPreferencesKey("dynamic_color")
+        val SERVER_NOTIFICATIONS = booleanPreferencesKey("server_notifications")
+        val FILES_GRID = booleanPreferencesKey("files_grid")
     }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -117,6 +121,41 @@ class ServerPreferences @Inject constructor(
             p[Keys.SCAN_VIDEO] = options.includeVideo
             p[Keys.SCAN_PHOTOS] = options.includePhotos
         }
+    }
+
+    /** `system`, `dark` or `light` (see [com.mateof.tfm.ui.theme.ThemeMode]). */
+    val themeMode: StateFlow<String> = context.dataStore.data
+        .map { it[Keys.THEME_MODE] ?: "dark" }
+        .stateIn(scope, SharingStarted.Eagerly, "dark")
+
+    val dynamicColor: StateFlow<Boolean> = context.dataStore.data
+        .map { it[Keys.DYNAMIC_COLOR] ?: false }
+        .stateIn(scope, SharingStarted.Eagerly, false)
+
+    /** Show the server's notifications (downloads finished, errors…) as snackbars. */
+    val serverNotifications: StateFlow<Boolean> = context.dataStore.data
+        .map { it[Keys.SERVER_NOTIFICATIONS] ?: true }
+        .stateIn(scope, SharingStarted.Eagerly, true)
+
+    /** Photos and videos of a folder as a grid of thumbnails instead of a list. */
+    val filesGrid: StateFlow<Boolean> = context.dataStore.data
+        .map { it[Keys.FILES_GRID] ?: false }
+        .stateIn(scope, SharingStarted.Eagerly, false)
+
+    suspend fun saveThemeMode(value: String) {
+        context.dataStore.edit { it[Keys.THEME_MODE] = value }
+    }
+
+    suspend fun saveDynamicColor(value: Boolean) {
+        context.dataStore.edit { it[Keys.DYNAMIC_COLOR] = value }
+    }
+
+    suspend fun saveServerNotifications(value: Boolean) {
+        context.dataStore.edit { it[Keys.SERVER_NOTIFICATIONS] = value }
+    }
+
+    suspend fun saveFilesGrid(value: Boolean) {
+        context.dataStore.edit { it[Keys.FILES_GRID] = value }
     }
 
     suspend fun awaitLoaded(): ServerConfig = configFlow.first()

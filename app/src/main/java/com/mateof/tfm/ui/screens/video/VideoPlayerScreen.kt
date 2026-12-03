@@ -59,6 +59,22 @@ import com.mateof.tfm.data.prefs.ServerPreferences
 import com.mateof.tfm.playback.PlayerConnection
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.lifecycle.viewModelScope
+import com.mateof.tfm.core.Format
+import com.mateof.tfm.data.repo.WatchRepository
+import com.mateof.tfm.ui.components.Chiplet
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.GlobalScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import java.util.Locale
@@ -70,11 +86,24 @@ class VideoPlayerViewModel @Inject constructor(
     savedState: SavedStateHandle,
     @ApplicationContext context: android.content.Context,
     prefs: ServerPreferences,
-    private val audioConnection: PlayerConnection
+    private val audioConnection: PlayerConnection,
+    private val watch: WatchRepository
 ) : ViewModel() {
 
     val url: String = savedState.get<String>("url") ?: ""
     val title: String = savedState.get<String>("title") ?: ""
+
+    // Channel videos keep their position on the server (/api/v1/library/watch),
+    // shared with the TV app and the web; local files have no ids and are not tracked.
+    private val channelId: Long = savedState.get<String>("channelId")?.toLongOrNull() ?: 0L
+    private val fileId: String = savedState.get<String>("fileId") ?: ""
+    private val tracksProgress get() = channelId != 0L && fileId.isNotBlank()
+    private var ticker: Job? = null
+    private var ended = false
+
+    /** Short message over the video ("Continuando desde 12:30"). */
+    private val _notice = MutableStateFlow<String?>(null)
+    val notice = _notice.asStateFlow()
 
     val player: ExoPlayer
 
@@ -113,6 +142,20 @@ class VideoPlayerViewModel @Inject constructor(
             override fun onTracksChanged(tracks: Tracks) {
                 _tracks.value = tracks
             }
+
+            override fun onIsPlayingChanged(isPlaying: Boolean) {
+                if (isPlaying) startTicker() else {
+                    stopTicker()
+                    if (!ended) save()
+                }
+            }
+
+            override fun onPlaybackStateChanged(playbackState: Int) {
+                if (playbackState == Player.STATE_ENDED && !ended) {
+                    ended = true
+                    save(completed = true)
+                }
+            }
         })
         player.setMediaItem(
             MediaItem.Builder()
@@ -122,6 +165,46 @@ class VideoPlayerViewModel @Inject constructor(
         )
         player.prepare()
         player.playWhenReady = true
+        if (tracksProgress) {
+            viewModelScope.launch {
+                val start = watch.resumePosition(channelId, fileId)
+                // Only jump if the user has not moved on their own meanwhile.
+                if (start > 0 && player.currentPosition < 5_000) {
+                    player.seekTo(start)
+                    _notice.value = "Continuando desde ${Format.duration(start)}"
+                    delay(3_000)
+                    _notice.value = null
+                }
+            }
+        }
+    }
+
+    private fun startTicker() {
+        if (!tracksProgress || ticker?.isActive == true) return
+        ticker = viewModelScope.launch {
+            while (isActive) {
+                delay(10_000)
+                save()
+            }
+        }
+    }
+
+    private fun stopTicker() {
+        ticker?.cancel()
+        ticker = null
+    }
+
+    private fun snapshot(): Pair<Long, Long>? {
+        if (!tracksProgress) return null
+        val position = player.currentPosition
+        if (position <= 0) return null
+        val duration = player.duration
+        return position to (if (duration == C.TIME_UNSET || duration <= 0) 0L else duration)
+    }
+
+    private fun save(completed: Boolean? = null) {
+        val (position, duration) = snapshot() ?: return
+        viewModelScope.launch { watch.save(channelId, fileId, position, duration, completed) }
     }
 
     fun setResizeMode(mode: Int) {
@@ -153,7 +236,17 @@ class VideoPlayerViewModel @Inject constructor(
     }
 
     override fun onCleared() {
+        stopTicker()
+        val last = snapshot()
+        val completed = if (ended) true else null
         player.release()
+        if (last != null) {
+            // viewModelScope is already cancelled; the last save gets its own scope.
+            @Suppress("OPT_IN_USAGE")
+            GlobalScope.launch(Dispatchers.IO) {
+                withContext(NonCancellable) { watch.save(channelId, fileId, last.first, last.second, completed) }
+            }
+        }
         super.onCleared()
     }
 }
@@ -167,6 +260,7 @@ fun VideoPlayerScreen(
     val context = LocalContext.current
     val tracks by vm.tracks.collectAsStateWithLifecycle()
     val resizeMode by vm.resizeMode.collectAsStateWithLifecycle()
+    val notice by vm.notice.collectAsStateWithLifecycle()
 
     // Immersive fullscreen while the video screen is visible.
     DisposableEffect(Unit) {
@@ -222,6 +316,14 @@ fun VideoPlayerScreen(
             SubtitleMenu(tracks = tracks, onPick = vm::selectSubtitleTrack)
             AudioMenu(tracks = tracks, onPick = vm::selectAudioTrack)
             AspectRatioMenu(current = resizeMode, onPick = vm::setResizeMode)
+        }
+        AnimatedVisibility(
+            visible = notice != null,
+            enter = fadeIn() + slideInVertically { it },
+            exit = fadeOut(),
+            modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 96.dp)
+        ) {
+            Chiplet(notice ?: "", Modifier.padding(8.dp))
         }
     }
 }

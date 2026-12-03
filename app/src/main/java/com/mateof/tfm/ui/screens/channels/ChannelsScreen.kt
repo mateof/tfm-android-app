@@ -1,5 +1,13 @@
 package com.mateof.tfm.ui.screens.channels
 
+import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.TravelExplore
+import androidx.compose.material.icons.filled.MoreVert
+import com.mateof.tfm.ui.components.AuroraBackground
+import com.mateof.tfm.ui.components.ScreenHeader
+import com.mateof.tfm.ui.components.SkeletonList
+import com.mateof.tfm.ui.components.pressScale
+import com.mateof.tfm.ui.components.rememberInteraction
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -109,6 +117,7 @@ fun rememberMediaUrls(): MediaUrls {
 @Composable
 fun ChannelsScreen(navController: NavHostController, vm: ChannelsViewModel = hiltViewModel()) {
     val state by vm.state.collectAsStateWithLifecycle()
+    val liveScans by vm.liveScans.collectAsStateWithLifecycle()
     val mediaUrls = rememberMediaUrls()
     val snackbarHostState = remember { SnackbarHostState() }
 
@@ -127,7 +136,9 @@ fun ChannelsScreen(navController: NavHostController, vm: ChannelsViewModel = hil
         }
     }
 
+    AuroraBackground(Modifier.fillMaxSize()) {
     Scaffold(
+        containerColor = androidx.compose.ui.graphics.Color.Transparent,
         snackbarHost = { SnackbarHost(snackbarHostState) },
         floatingActionButton = {
             ExtendedFloatingActionButton(
@@ -138,31 +149,28 @@ fun ChannelsScreen(navController: NavHostController, vm: ChannelsViewModel = hil
         }
     ) { padding ->
         Column(modifier = Modifier.fillMaxSize().padding(padding)) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically
+            ScreenHeader(
+                title = "Canales",
+                subtitle = if (state.channels.isNotEmpty()) "${state.channels.size} en esta vista" else null
             ) {
-                Text(
-                    "Canales",
-                    style = MaterialTheme.typography.headlineSmall,
-                    modifier = Modifier.weight(1f)
-                )
+                IconButton(onClick = { navController.navigate(Routes.SEARCH) }) {
+                    Icon(Icons.Outlined.TravelExplore, contentDescription = "Buscar en todos los canales")
+                }
                 IconButton(onClick = { showJoin = true }) {
                     Icon(Icons.Outlined.GroupAdd, contentDescription = "Unirse por invitación")
                 }
-                IconButton(onClick = { vm.load() }) {
-                    Icon(Icons.Outlined.Refresh, contentDescription = "Recargar")
+                IconButton(onClick = { navController.navigate(Routes.SETTINGS) }) {
+                    Icon(Icons.Outlined.Settings, contentDescription = "Ajustes")
                 }
             }
 
             OutlinedTextField(
                 value = state.search,
                 onValueChange = vm::setSearch,
-                placeholder = { Text("Buscar…") },
+                placeholder = { Text("Filtrar canales…") },
                 leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
                 singleLine = true,
+                shape = MaterialTheme.shapes.extraLarge,
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp)
@@ -176,7 +184,9 @@ fun ChannelsScreen(navController: NavHostController, vm: ChannelsViewModel = hil
             }
             ScrollableTabRow(
                 selectedTabIndex = tabs.indexOf(state.tab).coerceAtLeast(0),
-                edgePadding = 8.dp
+                edgePadding = 8.dp,
+                containerColor = androidx.compose.ui.graphics.Color.Transparent,
+                divider = {}
             ) {
                 tabs.forEach { t ->
                     Tab(
@@ -188,7 +198,7 @@ fun ChannelsScreen(navController: NavHostController, vm: ChannelsViewModel = hil
             }
 
             when {
-                state.loading -> LoadingBox(label = "Cargando…")
+                state.loading -> SkeletonList()
                 state.error != null -> ErrorState(state.error!!, onRetry = { vm.load() })
                 state.tab == ChannelsTab.FOLDERS -> FoldersBody(
                     state = state,
@@ -220,6 +230,8 @@ fun ChannelsScreen(navController: NavHostController, vm: ChannelsViewModel = hil
                         ChannelRow(
                             channel = channel,
                             imageUrl = mediaUrls.channelImage(channel.id),
+                            scan = liveScans[channel.id.toString()],
+                            modifier = Modifier.animateItem(),
                             onClick = {
                                 // Always open the browser; it guides indexing
                                 // when the channel has no local database yet.
@@ -247,6 +259,8 @@ fun ChannelsScreen(navController: NavHostController, vm: ChannelsViewModel = hil
                 }
             }
         }
+    }
+
     }
 
     FullScreenSpinnerOverlay(visible = state.busy)
@@ -735,21 +749,32 @@ private fun DetailLine(label: String, value: String) {
 private fun ChannelRow(
     channel: ChannelDto,
     imageUrl: String?,
+    scan: com.mateof.tfm.data.model.ChannelRefreshProgressDto? = null,
+    modifier: Modifier = Modifier,
     onClick: () -> Unit,
     onMore: () -> Unit
 ) {
+    val interaction = rememberInteraction()
     Row(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 10.dp),
+            .padding(horizontal = 8.dp, vertical = 2.dp)
+            .pressScale(interaction, 0.98f)
+            .clip(MaterialTheme.shapes.medium)
+            .clickable(interactionSource = interaction, indication = androidx.compose.material3.ripple(), onClick = onClick)
+            .padding(horizontal = 8.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Box(modifier = Modifier.size(46.dp)) {
+        Box(modifier = Modifier.size(50.dp)) {
             Box(
                 modifier = Modifier
-                    .size(46.dp)
-                    .background(MaterialTheme.colorScheme.primaryContainer, CircleShape),
+                    .size(50.dp)
+                    .clip(CircleShape)
+                    .background(
+                        androidx.compose.ui.graphics.Brush.linearGradient(
+                            listOf(MaterialTheme.colorScheme.primaryContainer, MaterialTheme.colorScheme.tertiaryContainer)
+                        )
+                    ),
                 contentAlignment = Alignment.Center
             ) {
                 Text(
@@ -762,8 +787,14 @@ private fun ChannelRow(
                     contentDescription = null,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier
-                        .size(46.dp)
+                        .size(50.dp)
                         .clip(CircleShape)
+                )
+            }
+            if (scan != null) {
+                androidx.compose.material3.CircularProgressIndicator(
+                    modifier = Modifier.size(50.dp),
+                    strokeWidth = 2.5.dp
                 )
             }
             if (channel.hasDatabase) {
@@ -777,14 +808,14 @@ private fun ChannelRow(
         Column(
             modifier = Modifier
                 .weight(1f)
-                .padding(horizontal = 12.dp)
+                .padding(horizontal = 14.dp)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (channel.isFavorite) {
                     Icon(
                         Icons.Filled.Star,
                         contentDescription = "Favorito",
-                        tint = MaterialTheme.colorScheme.tertiary,
+                        tint = com.mateof.tfm.ui.theme.TfmTheme.colors.folder,
                         modifier = Modifier.size(14.dp)
                     )
                     Spacer(Modifier.width(4.dp))
@@ -800,7 +831,7 @@ private fun ChannelRow(
                 }
                 Text(
                     channel.name ?: "(sin nombre)",
-                    style = MaterialTheme.typography.bodyLarge,
+                    style = MaterialTheme.typography.titleSmall,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -808,16 +839,18 @@ private fun ChannelRow(
             // Indexing is shown by the avatar badge, so it doesn't need a
             // redundant word in the subtitle.
             Text(
-                buildString {
+                if (scan != null) {
+                    "Escaneando… " + (if (scan.newFiles > 0) "${scan.newFiles} nuevos" else "")
+                } else buildString {
                     append(channel.type ?: "canal")
                     if (channel.isOwner) append(" · propio")
                 },
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                color = if (scan != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
         IconButton(onClick = onMore) {
-            Icon(Icons.Outlined.Info, contentDescription = "Acciones")
+            Icon(Icons.Filled.MoreVert, contentDescription = "Acciones", tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
