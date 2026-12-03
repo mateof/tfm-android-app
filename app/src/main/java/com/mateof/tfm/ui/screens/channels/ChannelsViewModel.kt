@@ -90,8 +90,12 @@ class ChannelsViewModel @Inject constructor(
     private val sharesApi: SharesApi,
     private val transfersApi: TransfersApi,
     private val configApi: com.mateof.tfm.data.api.ConfigApi,
-    private val prefs: ServerPreferences
+    private val prefs: ServerPreferences,
+    events: com.mateof.tfm.data.signalr.EventsHubClient
 ) : ViewModel() {
+
+    /** Scans running on the server right now, by channel id (pushed by /hubs/events). */
+    val liveScans = events.refreshProgress
 
     private val _state = MutableStateFlow(ChannelsUiState())
     val state = _state.asStateFlow()

@@ -1,5 +1,9 @@
 package com.mateof.tfm.ui.screens.local
 
+import androidx.compose.material.icons.outlined.Settings
+import com.mateof.tfm.data.repo.TrackKeys
+import com.mateof.tfm.ui.components.ScreenHeader
+import com.mateof.tfm.ui.components.SkeletonList
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -108,7 +112,11 @@ fun LocalScreen(navController: NavHostController, vm: LocalViewModel = hiltViewM
         vm.navigateUp()
     }
 
+    val nowPlaying by vm.nowPlaying.collectAsStateWithLifecycle()
+    val mediaUrls = com.mateof.tfm.ui.screens.channels.rememberMediaUrls()
+
     Scaffold(
+        containerColor = androidx.compose.ui.graphics.Color.Transparent,
         snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             if (state.selection.isNotEmpty()) {
@@ -131,35 +139,21 @@ fun LocalScreen(navController: NavHostController, vm: LocalViewModel = hiltViewM
                     }
                 )
             } else {
-                TopAppBar(
-                    title = {
-                        Column {
-                            Text("Servidor · Local", style = MaterialTheme.typography.titleMedium)
-                            Text(
-                                "/" + state.path,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    },
-                    navigationIcon = {
-                        if (state.path.isNotBlank()) {
-                            IconButton(onClick = { vm.navigateUp() }) {
-                                Icon(Icons.AutoMirrored.Filled.ArrowBack, "Atrás")
-                            }
-                        }
-                    },
-                    actions = {
-                        IconButton(onClick = { showCreateFolder = true }) {
-                            Icon(Icons.Outlined.CreateNewFolder, "Nueva carpeta")
-                        }
-                        IconButton(onClick = { confirmClearCache = true }) {
-                            Icon(Icons.Outlined.CleaningServices, "Vaciar caché streaming")
-                        }
+                ScreenHeader(
+                    title = "Local",
+                    subtitle = "Servidor · /" + state.path,
+                    onBack = if (state.path.isNotBlank()) ({ vm.navigateUp() }) else null
+                ) {
+                    IconButton(onClick = { showCreateFolder = true }) {
+                        Icon(Icons.Outlined.CreateNewFolder, "Nueva carpeta")
                     }
-                )
+                    IconButton(onClick = { confirmClearCache = true }) {
+                        Icon(Icons.Outlined.CleaningServices, "Vaciar caché streaming")
+                    }
+                    IconButton(onClick = { navController.navigate(Routes.SETTINGS) }) {
+                        Icon(Icons.Outlined.Settings, "Ajustes")
+                    }
+                }
             }
         },
         floatingActionButton = {
@@ -185,7 +179,7 @@ fun LocalScreen(navController: NavHostController, vm: LocalViewModel = hiltViewM
             }
 
             when {
-                state.loading -> LoadingBox(label = "Cargando…")
+                state.loading -> SkeletonList()
                 state.error != null -> ErrorState(state.error!!, onRetry = { vm.load() })
                 state.items.isEmpty() -> EmptyState("Carpeta vacía")
                 else -> LazyColumn(modifier = Modifier.fillMaxSize()) {
@@ -197,13 +191,15 @@ fun LocalScreen(navController: NavHostController, vm: LocalViewModel = hiltViewM
                                     (file.type?.let { "  ·  $it" } ?: "")
                             } else "Carpeta",
                             selected = file.id in state.selection,
+                            thumbnailUrl = mediaUrls.thumbnail(file),
+                            playing = file.isFile && nowPlaying.mediaId == TrackKeys.local(file.id),
                             onClick = {
                                 when {
                                     state.selection.isNotEmpty() -> vm.toggleSelection(file)
                                     !file.isFile -> vm.navigateTo(file.id)
                                     else -> when (val action = vm.play(file)) {
                                         is PlayAction.OpenVideo -> navController.navigate(
-                                            Routes.video(action.url, action.title)
+                                            Routes.video(action.url, action.title, action.channelId, action.fileId)
                                         )
                                         is PlayAction.OpenImage -> navController.navigate(
                                             Routes.image(action.url, action.title)

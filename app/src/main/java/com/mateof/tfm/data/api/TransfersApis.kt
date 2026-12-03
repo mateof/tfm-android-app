@@ -73,6 +73,10 @@ interface TransfersApi {
     @POST("api/v1/transfers/{id}/retry")
     suspend fun retry(@Path("id") id: String): ApiEnvelope<Unit>
 
+    // Removes one finished or queued entry from the lists (409 while it runs).
+    @DELETE("api/v1/transfers/{id}")
+    suspend fun remove(@Path("id") id: String): ApiEnvelope<Unit>
+
     // Both clear endpoints answer with the snapshot left after the cleanup.
     // `states` narrows the cleanup to those states (comma separated); without
     // it every finished entry goes, paused and queued ones included.

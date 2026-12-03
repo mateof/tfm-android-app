@@ -34,6 +34,10 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.Settings
+import com.mateof.tfm.ui.components.ScreenHeader
+import com.mateof.tfm.ui.nav.Routes
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -64,6 +68,7 @@ import com.mateof.tfm.ui.components.EmptyState
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
@@ -88,8 +93,14 @@ class TransfersViewModel @Inject constructor(
     private val api: TransfersApi
 ) : ViewModel() {
 
-    val snapshot = hub.snapshot
-    val summary = hub.summary
+    // The REST snapshot fills the screen until (or while) the hub is not connected.
+    private val rest = MutableStateFlow<TransfersSnapshotDto?>(null)
+    val snapshot = kotlinx.coroutines.flow.combine(hub.snapshot, rest, hub.state) { h, r, st ->
+        if (st == HubState.CONNECTED && h != null) h else r ?: h
+    }.stateIn(viewModelScope, kotlinx.coroutines.flow.SharingStarted.Eagerly, null)
+    val summary = kotlinx.coroutines.flow.combine(hub.summary, rest, hub.state) { h, r, st ->
+        if (st == HubState.CONNECTED && h != null) h else r?.summary ?: h
+    }.stateIn(viewModelScope, kotlinx.coroutines.flow.SharingStarted.Eagerly, null)
     val hubState = hub.state
 
     private val _snackbar = MutableStateFlow<String?>(null)
@@ -100,14 +111,22 @@ class TransfersViewModel @Inject constructor(
         // Fetch an initial snapshot over REST in parallel with the hub handshake,
         // so the screen paints immediately even if the socket takes a moment.
         viewModelScope.launch {
-            runCatching { apiCall { api.snapshot() } }
+            while (true) {
+                if (hub.state.value != HubState.CONNECTED || rest.value == null) refreshRest()
+                kotlinx.coroutines.delay(5_000)
+            }
         }
+    }
+
+    private suspend fun refreshRest() {
+        runCatching { apiCall { api.snapshot() } }.onSuccess { rest.value = it }
     }
 
     private fun <T> exec(action: suspend () -> T) {
         viewModelScope.launch {
             runCatching { action() }
                 .onFailure { e -> _snackbar.value = e.userMessage() }
+            if (hub.state.value != HubState.CONNECTED) refreshRest()
         }
     }
 
@@ -124,6 +143,7 @@ class TransfersViewModel @Inject constructor(
     fun pause(t: TransferDto) { t.id?.let { id -> exec { apiCallNullable { api.pause(id) } } } }
     fun cancel(t: TransferDto) { t.id?.let { id -> exec { apiCallNullable { api.cancel(id) } } } }
     fun retry(t: TransferDto) { t.id?.let { id -> exec { apiCallNullable { api.retry(id) } } } }
+    fun remove(t: TransferDto) { t.id?.let { id -> exec { apiCallNullable { api.remove(id) } } } }
 
     fun snackbarShown() {
         _snackbar.value = null
@@ -148,10 +168,12 @@ fun TransfersScreen(navController: NavHostController, vm: TransfersViewModel = h
 
     Scaffold(
         snackbarHost = { SnackbarHost(snackbarHostState) },
+        containerColor = androidx.compose.ui.graphics.Color.Transparent,
         topBar = {
-            TopAppBar(
-                title = { Text("Transferencias") },
-                actions = {
+            ScreenHeader(
+                title = "Transferencias",
+                subtitle = if (hubState == HubState.CONNECTED) "En tiempo real" else null
+            ) {
                     if (summary?.downloadsPaused == true) {
                         IconButton(onClick = vm::resumeAll) {
                             Icon(Icons.Outlined.PlayArrow, "Reanudar descargas")
@@ -187,8 +209,10 @@ fun TransfersScreen(navController: NavHostController, vm: TransfersViewModel = h
                             }
                         }
                     }
-                }
-            )
+                    IconButton(onClick = { navController.navigate(Routes.SETTINGS) }) {
+                        Icon(Icons.Outlined.Settings, "Ajustes")
+                    }
+            }
         }
     ) { padding ->
         Column(modifier = Modifier.fillMaxSize().padding(padding)) {
@@ -198,8 +222,9 @@ fun TransfersScreen(navController: NavHostController, vm: TransfersViewModel = h
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp, vertical = 8.dp),
+                shape = MaterialTheme.shapes.extraLarge,
                 colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceVariant
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
                 )
             ) {
                 Row(
@@ -264,7 +289,9 @@ fun TransfersScreen(navController: NavHostController, vm: TransfersViewModel = h
                                 transfer = t,
                                 onPause = { vm.pause(t) },
                                 onCancel = { vm.cancel(t) },
-                                onRetry = { vm.retry(t) }
+                                onRetry = { vm.retry(t) },
+                                onRemove = { vm.remove(t) },
+                                modifier = Modifier.animateItem()
                             )
                         }
                     }
@@ -300,12 +327,16 @@ private fun TransferCard(
     transfer: TransferDto,
     onPause: () -> Unit,
     onCancel: () -> Unit,
-    onRetry: () -> Unit
+    onRetry: () -> Unit,
+    onRemove: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     Card(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 4.dp)
+            .padding(horizontal = 16.dp, vertical = 4.dp),
+        shape = MaterialTheme.shapes.large,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)
     ) {
         Column(modifier = Modifier.padding(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -349,13 +380,26 @@ private fun TransferCard(
                         Icon(Icons.Outlined.Refresh, "Reintentar")
                     }
                 }
+                if (state != "working") {
+                    IconButton(onClick = onRemove) {
+                        Icon(Icons.Outlined.Close, "Quitar de la lista", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
             }
             val progress = (transfer.progress ?: 0).coerceIn(0, 100)
-            LinearProgressIndicator(
-                progress = { progress / 100f },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(vertical = 6.dp)
+            val c = com.mateof.tfm.ui.theme.TfmTheme.colors
+            val animated by androidx.compose.animation.core.animateFloatAsState(progress / 100f, label = "transfer")
+            com.mateof.tfm.ui.components.ProgressLine(
+                progress = animated,
+                height = 6.dp,
+                track = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f),
+                brush = when (transfer.state?.lowercase()) {
+                    "completed" -> androidx.compose.ui.graphics.SolidColor(c.success)
+                    "error" -> androidx.compose.ui.graphics.SolidColor(c.danger)
+                    "paused", "canceled" -> androidx.compose.ui.graphics.SolidColor(c.warning)
+                    else -> c.brand
+                },
+                modifier = Modifier.padding(vertical = 8.dp)
             )
             Text(
                 "${transfer.transmittedText ?: Format.bytes(transfer.transmitted)} / " +

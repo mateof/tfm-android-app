@@ -5,7 +5,10 @@ import com.mateof.tfm.data.model.ApiFileDto
 import com.mateof.tfm.data.model.ChannelDto
 import com.mateof.tfm.data.model.ChannelFoldersDto
 import com.mateof.tfm.data.model.ChannelMessageDto
+import com.mateof.tfm.data.model.ChannelRefreshProgressDto
 import com.mateof.tfm.data.model.ChannelRefreshResultDto
+import com.mateof.tfm.data.model.MessagesPageDto
+import com.mateof.tfm.data.model.PreloadRequest
 import com.mateof.tfm.data.model.CopyMoveRequest
 import com.mateof.tfm.data.model.CreateChannelRequest
 import com.mateof.tfm.data.model.CreateFolderRequest
@@ -92,6 +95,24 @@ interface ChannelsApi {
     @GET("api/v1/channels/{id}/refresh/result")
     suspend fun refreshResult(@Path("id") id: String): ApiEnvelope<ChannelRefreshResultDto?>
 
+    // Null while nothing runs. Server 4.x only (404 before).
+    @GET("api/v1/channels/{id}/refresh/progress")
+    suspend fun refreshProgress(@Path("id") id: String): ApiEnvelope<ChannelRefreshProgressDto?>
+
+    // 202 when a cancel was requested, 404 when nothing runs.
+    @DELETE("api/v1/channels/{id}/refresh")
+    suspend fun cancelRefresh(@Path("id") id: String): ApiEnvelope<Unit>
+
+    /** Telegram-side search over the whole chat, indexed or not (`messages.browse`). */
+    @GET("api/v1/channels/{id}/messages/search")
+    suspend fun searchMessages(
+        @Path("id") id: String,
+        @Query("q") q: String? = null,
+        @Query("kind") kind: String? = null,
+        @Query("offsetId") offsetId: Long? = null,
+        @Query("limit") limit: Int = 50
+    ): ApiEnvelope<MessagesPageDto>
+
     @GET("api/v1/channels/{id}/messages")
     suspend fun messages(
         @Path("id") id: String,
@@ -176,6 +197,13 @@ interface FilesApi {
         @Path("channelId") channelId: String,
         @Body body: CopyMoveRequest
     ): ApiEnvelope<OperationResultDto>
+
+    // 202 Accepted: the files are pulled into the server's streaming cache.
+    @POST("api/v1/channels/{channelId}/files/preload")
+    suspend fun preload(
+        @Path("channelId") channelId: String,
+        @Body body: PreloadRequest
+    ): ApiEnvelope<kotlinx.serialization.json.JsonElement>
 
     // 202 Accepted: the bytes are staged server-side and the upload continues
     // as a managed transfer, so there is no payload to read here.

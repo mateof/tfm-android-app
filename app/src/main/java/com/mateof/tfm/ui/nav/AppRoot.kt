@@ -2,27 +2,57 @@ package com.mateof.tfm.ui.nav
 
 import android.net.Uri
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.AnimatedContentTransitionScope
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.LibraryMusic
-import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.Storage
 import androidx.compose.material.icons.filled.SwapVert
+import androidx.compose.material.icons.outlined.Folder
+import androidx.compose.material.icons.outlined.LibraryMusic
+import androidx.compose.material.icons.outlined.Movie
+import androidx.compose.material.icons.outlined.Storage
+import androidx.compose.material.icons.outlined.SwapVert
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
@@ -33,16 +63,19 @@ import com.mateof.tfm.ui.components.MiniPlayer
 import com.mateof.tfm.ui.screens.channels.ChannelsScreen
 import com.mateof.tfm.ui.screens.files.FilesScreen
 import com.mateof.tfm.ui.screens.gate.GateScreen
+import com.mateof.tfm.ui.screens.image.ImageViewerScreen
+import com.mateof.tfm.ui.screens.library.LibraryItemScreen
+import com.mateof.tfm.ui.screens.library.LibraryScreen
 import com.mateof.tfm.ui.screens.local.LocalScreen
 import com.mateof.tfm.ui.screens.login.LoginScreen
 import com.mateof.tfm.ui.screens.messages.MessagesScreen
+import com.mateof.tfm.ui.screens.music.MusicScreen
 import com.mateof.tfm.ui.screens.player.PlayerScreen
 import com.mateof.tfm.ui.screens.playlists.PlaylistDetailScreen
-import com.mateof.tfm.ui.screens.playlists.PlaylistsScreen
+import com.mateof.tfm.ui.screens.search.SearchScreen
 import com.mateof.tfm.ui.screens.settings.SettingsScreen
 import com.mateof.tfm.ui.screens.setup.SetupScreen
 import com.mateof.tfm.ui.screens.transfers.TransfersScreen
-import com.mateof.tfm.ui.screens.image.ImageViewerScreen
 import com.mateof.tfm.ui.screens.video.VideoPlayerScreen
 
 object Routes {
@@ -51,10 +84,12 @@ object Routes {
     const val LOGIN = "login"
     const val CHANNELS = "channels"
     const val LOCAL = "local"
+    const val LIBRARY = "library"
+    const val MUSIC = "music"
     const val TRANSFERS = "transfers"
-    const val PLAYLISTS = "playlists"
     const val SETTINGS = "settings"
     const val PLAYER = "player"
+    const val SEARCH = "search"
 
     fun files(channelId: String, name: String, path: String = "/") =
         "files/$channelId?name=${Uri.encode(name)}&path=${Uri.encode(path)}"
@@ -64,8 +99,12 @@ object Routes {
 
     fun playlist(id: String) = "playlist/$id"
 
-    fun video(url: String, title: String) =
-        "video?url=${Uri.encode(url)}&title=${Uri.encode(title)}"
+    fun libraryItem(id: String) = "library/item/$id"
+
+    /** [channelId] and [fileId] make the player save and restore the watch position. */
+    fun video(url: String, title: String, channelId: String? = null, fileId: String? = null) =
+        "video?url=${Uri.encode(url)}&title=${Uri.encode(title)}" +
+            "&channelId=${Uri.encode(channelId ?: "")}&fileId=${Uri.encode(fileId ?: "")}"
 
     fun image(url: String, title: String) =
         "image?url=${Uri.encode(url)}&title=${Uri.encode(title)}"
@@ -74,52 +113,124 @@ object Routes {
 private data class TabItem(
     val route: String,
     val label: String,
-    val icon: androidx.compose.ui.graphics.vector.ImageVector
+    val icon: ImageVector,
+    val selectedIcon: ImageVector
 )
 
 private val TABS = listOf(
-    TabItem(Routes.CHANNELS, "Canales", Icons.Filled.Folder),
-    TabItem(Routes.LOCAL, "Local", Icons.Filled.Storage),
-    TabItem(Routes.TRANSFERS, "Transfers", Icons.Filled.SwapVert),
-    TabItem(Routes.PLAYLISTS, "Listas", Icons.Filled.LibraryMusic),
-    TabItem(Routes.SETTINGS, "Ajustes", Icons.Filled.Settings)
+    TabItem(Routes.CHANNELS, "Canales", Icons.Outlined.Folder, Icons.Filled.Folder),
+    TabItem(Routes.LOCAL, "Local", Icons.Outlined.Storage, Icons.Filled.Storage),
+    TabItem(Routes.LIBRARY, "Biblioteca", Icons.Outlined.Movie, Icons.Filled.Movie),
+    TabItem(Routes.MUSIC, "Música", Icons.Outlined.LibraryMusic, Icons.Filled.LibraryMusic),
+    TabItem(Routes.TRANSFERS, "Transfers", Icons.Outlined.SwapVert, Icons.Filled.SwapVert)
 )
+
+private val TAB_ROUTES = TABS.map { it.route }.toSet()
+
+private fun NavBackStackEntry.isTab() = destination.route in TAB_ROUTES
+
+private fun NavBackStackEntry.isSheet() =
+    destination.route == Routes.PLAYER
+
+// Tabs cross-fade; pushed screens slide in from the side; the player rises from the bottom.
+private fun AnimatedContentTransitionScope<NavBackStackEntry>.enter(): EnterTransition = when {
+    targetState.isSheet() -> slideInVertically(tween(380)) { it } + fadeIn(tween(250))
+    targetState.isTab() && initialState.isTab() -> fadeIn(tween(220, delayMillis = 60)) + scaleIn(tween(280), initialScale = 0.97f)
+    else -> slideInHorizontally(tween(320)) { it / 5 } + fadeIn(tween(260))
+}
+
+private fun AnimatedContentTransitionScope<NavBackStackEntry>.exit(): ExitTransition = when {
+    targetState.isSheet() -> fadeOut(tween(300))
+    targetState.isTab() && initialState.isTab() -> fadeOut(tween(120))
+    else -> slideOutHorizontally(tween(320)) { -it / 8 } + fadeOut(tween(200))
+}
+
+private fun AnimatedContentTransitionScope<NavBackStackEntry>.popEnter(): EnterTransition = when {
+    initialState.isSheet() -> fadeIn(tween(250))
+    else -> slideInHorizontally(tween(320)) { -it / 8 } + fadeIn(tween(260))
+}
+
+private fun AnimatedContentTransitionScope<NavBackStackEntry>.popExit(): ExitTransition = when {
+    initialState.isSheet() -> slideOutVertically(tween(320)) { it } + fadeOut(tween(250))
+    else -> slideOutHorizontally(tween(300)) { it / 5 } + fadeOut(tween(200))
+}
 
 @Composable
 fun AppRoot(vm: AppRootViewModel = hiltViewModel()) {
     val navController = rememberNavController()
     val summary by vm.summary.collectAsStateWithLifecycle()
     val nowPlaying by vm.nowPlaying.collectAsStateWithLifecycle()
+    val controller by vm.controller.collectAsStateWithLifecycle()
+    val loggedIn by vm.telegramLoggedIn.collectAsStateWithLifecycle()
+    val snackbar = remember { SnackbarHostState() }
 
     val backStack by navController.currentBackStackEntryAsState()
     val currentRoute = backStack?.destination?.route
-    val isTopLevel = TABS.any { it.route == currentRoute }
+    val isTopLevel = currentRoute in TAB_ROUTES
     // The mini player follows the user everywhere except the full-screen
-    // audio/video players themselves.
+    // players and the setup/login flow.
     val showMiniPlayer = nowPlaying.hasMedia &&
+        currentRoute != null &&
         currentRoute != Routes.PLAYER &&
-        currentRoute?.startsWith("video") != true &&
-        currentRoute?.startsWith("image") != true
+        currentRoute != Routes.GATE && currentRoute != Routes.SETUP && currentRoute != Routes.LOGIN &&
+        !currentRoute.startsWith("video") &&
+        !currentRoute.startsWith("image")
 
     LaunchedEffect(Unit) { vm.onAppVisible() }
+    LaunchedEffect(Unit) {
+        vm.notifications.collect { n ->
+            val text = listOfNotNull(n.title?.takeIf { it.isNotBlank() }, n.message).joinToString(": ")
+            snackbar.showSnackbar(text, duration = SnackbarDuration.Short)
+        }
+    }
+    LaunchedEffect(Unit) {
+        vm.playerNotices.collect { snackbar.showSnackbar(it, duration = SnackbarDuration.Short) }
+    }
+    LaunchedEffect(loggedIn) {
+        if (loggedIn == false && currentRoute != Routes.LOGIN && currentRoute != Routes.SETUP) {
+            val result = snackbar.showSnackbar(
+                "El servidor ha perdido la sesión de Telegram",
+                actionLabel = "Iniciar sesión",
+                duration = SnackbarDuration.Long
+            )
+            if (result == SnackbarResult.ActionPerformed) navController.navigate(Routes.LOGIN)
+        }
+    }
 
     Scaffold(
+        snackbarHost = { SnackbarHost(snackbar) },
         bottomBar = {
             Column {
-                if (showMiniPlayer) {
+                AnimatedVisibility(
+                    visible = showMiniPlayer,
+                    enter = slideInVertically { it } + fadeIn(),
+                    exit = slideOutVertically { it } + fadeOut()
+                ) {
+                    androidx.compose.foundation.layout.Box(
+                        if (isTopLevel) Modifier else Modifier.navigationBarsPadding()
+                    ) {
                     MiniPlayer(
                         nowPlaying = nowPlaying,
+                        player = controller,
                         onToggle = vm::togglePlayPause,
+                        onNext = vm::next,
+                        onPrevious = vm::previous,
                         onOpen = { navController.navigate(Routes.PLAYER) },
                         onClose = vm::stopPlayback
                     )
+                    }
                 }
-                AnimatedVisibility(visible = isTopLevel) {
-                    NavigationBar {
+                AnimatedVisibility(
+                    visible = isTopLevel,
+                    enter = expandVertically() + fadeIn(),
+                    exit = shrinkVertically() + fadeOut()
+                ) {
+                    NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
                         TABS.forEach { tab ->
+                            val selected = currentRoute == tab.route
                             val active = summary?.isWorking == true && tab.route == Routes.TRANSFERS
                             NavigationBarItem(
-                                selected = currentRoute == tab.route,
+                                selected = selected,
                                 onClick = {
                                     navController.navigate(tab.route) {
                                         popUpTo(navController.graph.findStartDestination().id) {
@@ -137,10 +248,18 @@ fun AppRoot(vm: AppRootViewModel = hiltViewModel()) {
                                             Badge { Text(count.toString()) }
                                         }
                                     }) {
-                                        Icon(tab.icon, contentDescription = tab.label)
+                                        Icon(
+                                            if (selected) tab.selectedIcon else tab.icon,
+                                            contentDescription = tab.label
+                                        )
                                     }
                                 },
-                                label = { Text(tab.label) }
+                                label = { Text(tab.label, maxLines = 1) },
+                                colors = NavigationBarItemDefaults.colors(
+                                    indicatorColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.18f),
+                                    selectedIconColor = MaterialTheme.colorScheme.primary,
+                                    selectedTextColor = MaterialTheme.colorScheme.primary
+                                )
                             )
                         }
                     }
@@ -151,21 +270,31 @@ fun AppRoot(vm: AppRootViewModel = hiltViewModel()) {
         NavHost(
             navController = navController,
             startDestination = Routes.GATE,
-            modifier = Modifier.padding(padding)
+            // Consumed so the screens' own top bars don't add the status bar a second time.
+            modifier = Modifier.padding(padding).consumeWindowInsets(padding),
+            enterTransition = { enter() },
+            exitTransition = { exit() },
+            popEnterTransition = { popEnter() },
+            popExitTransition = { popExit() }
         ) {
             composable(Routes.GATE) { GateScreen(navController) }
             composable(Routes.SETUP) { SetupScreen(navController) }
             composable(Routes.LOGIN) { LoginScreen(navController) }
             composable(Routes.CHANNELS) { ChannelsScreen(navController) }
             composable(Routes.LOCAL) { LocalScreen(navController) }
+            composable(Routes.LIBRARY) { LibraryScreen(navController) }
+            composable(Routes.MUSIC) { MusicScreen(navController) }
             composable(Routes.TRANSFERS) { TransfersScreen(navController) }
-            composable(Routes.PLAYLISTS) { PlaylistsScreen(navController) }
             composable(Routes.SETTINGS) { SettingsScreen(navController) }
             composable(Routes.PLAYER) { PlayerScreen(navController) }
+            composable(Routes.SEARCH) { SearchScreen(navController) }
             composable("files/{channelId}?name={name}&path={path}") { FilesScreen(navController) }
             composable("messages/{channelId}?name={name}") { MessagesScreen(navController) }
             composable("playlist/{id}") { PlaylistDetailScreen(navController) }
-            composable("video?url={url}&title={title}") { VideoPlayerScreen(navController) }
+            composable("library/item/{id}") { LibraryItemScreen(navController) }
+            composable("video?url={url}&title={title}&channelId={channelId}&fileId={fileId}") {
+                VideoPlayerScreen(navController)
+            }
             composable("image?url={url}&title={title}") { ImageViewerScreen(navController) }
         }
     }

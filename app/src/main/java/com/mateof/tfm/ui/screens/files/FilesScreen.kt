@@ -1,5 +1,18 @@
 package com.mateof.tfm.ui.screens.files
 
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items as gridItems
+import androidx.compose.material.icons.outlined.GridView
+import androidx.compose.material.icons.automirrored.outlined.ViewList
+import com.mateof.tfm.data.repo.TrackKeys
+import com.mateof.tfm.ui.components.FileTile
+import com.mateof.tfm.ui.components.ScanProgressCard
+import com.mateof.tfm.ui.components.SkeletonCards
+import com.mateof.tfm.ui.components.SkeletonList
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -96,6 +109,8 @@ private val FILTERS = listOf(
 @Composable
 fun FilesScreen(navController: NavHostController, vm: FilesViewModel = hiltViewModel()) {
     val state by vm.state.collectAsStateWithLifecycle()
+    val nowPlaying by vm.nowPlaying.collectAsStateWithLifecycle()
+    val mediaUrls = com.mateof.tfm.ui.screens.channels.rememberMediaUrls()
     val snackbarHostState = remember { SnackbarHostState() }
 
     var actionsFor by remember { mutableStateOf<ApiFileDto?>(null) }
@@ -206,8 +221,11 @@ fun FilesScreen(navController: NavHostController, vm: FilesViewModel = hiltViewM
                         }
                     },
                     actions = {
-                        IconButton(onClick = { vm.load() }) {
-                            Icon(Icons.Outlined.Refresh, "Recargar")
+                        IconButton(onClick = vm::toggleGrid) {
+                            Icon(
+                                if (state.grid) Icons.AutoMirrored.Outlined.ViewList else Icons.Outlined.GridView,
+                                if (state.grid) "Ver como lista" else "Ver como cuadrícula"
+                            )
                         }
                         IconButton(onClick = { showSearch = !showSearch }) {
                             Icon(Icons.Outlined.Search, "Buscar")
@@ -320,28 +338,8 @@ fun FilesScreen(navController: NavHostController, vm: FilesViewModel = hiltViewM
                 }
             }
 
-            if (state.scanning) {
-                Column(modifier = Modifier.fillMaxWidth()) {
-                    Text(
-                        "Indexando el canal en segundo plano… la lista se irá actualizando.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
-                    )
-                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-                }
-            }
-
-            if (state.scanning) {
-                Column(modifier = Modifier.fillMaxWidth()) {
-                    Text(
-                        "Indexando el canal en segundo plano… la lista se irá actualizando.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
-                    )
-                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-                }
+            androidx.compose.animation.AnimatedVisibility(visible = state.scanning) {
+                ScanProgressCard(progress = state.scanProgress, onCancel = vm::cancelScan)
             }
 
             // Pull-to-refresh over the list. During a background scan the
@@ -352,11 +350,61 @@ fun FilesScreen(navController: NavHostController, vm: FilesViewModel = hiltViewM
                 modifier = Modifier.fillMaxSize()
             ) {
             when {
-                state.loading && state.items.isEmpty() -> LoadingBox(label = "Cargando ficheros…")
+                state.loading && state.items.isEmpty() ->
+                    if (state.grid) SkeletonCards(aspect = 1f) else SkeletonList()
                 state.needsIndex -> NeedsIndexState(onCreate = { showScanOptions = true })
                 state.error != null -> ErrorState(state.error!!, onRetry = { vm.load() })
                 state.items.isEmpty() -> EmptyState("Carpeta vacía")
-                else -> LazyColumn(modifier = Modifier.fillMaxSize()) {
+                else -> {
+                    val onOpen: (ApiFileDto) -> Unit = { file ->
+                        when {
+                            state.selection.isNotEmpty() -> vm.toggleSelection(file)
+                            !file.isFile -> vm.navigateTo(
+                                file.path?.plus(file.name)?.plus("/")
+                                    ?: (vm.path + file.name + "/")
+                            )
+                            else -> when (val action = vm.play(file)) {
+                                is PlayAction.OpenVideo -> navController.navigate(
+                                    Routes.video(action.url, action.title, action.channelId, action.fileId)
+                                )
+                                is PlayAction.OpenImage -> navController.navigate(
+                                    Routes.image(action.url, action.title)
+                                )
+                                PlayAction.AudioStarted -> Unit
+                                PlayAction.HandedOff -> Unit
+                                PlayAction.None -> actionsFor = file
+                            }
+                        }
+                    }
+                    if (state.grid) {
+                        LazyVerticalGrid(
+                            columns = GridCells.Adaptive(108.dp),
+                            contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 96.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.fillMaxSize()
+                        ) {
+                            gridItems(state.items, key = { it.id }) { file ->
+                                FileTile(
+                                    file = file,
+                                    thumbnailUrl = mediaUrls.thumbnail(file),
+                                    selected = file.id in state.selection,
+                                    onClick = { onOpen(file) },
+                                    onLongClick = { vm.toggleSelection(file) },
+                                    modifier = Modifier.animateItem()
+                                )
+                            }
+                            if (state.hasNext) {
+                                item(span = { GridItemSpan(maxLineSpan) }) {
+                                    TextButton(
+                                        onClick = { vm.load(more = true) },
+                                        enabled = !state.loadingMore,
+                                        modifier = Modifier.fillMaxWidth().padding(8.dp)
+                                    ) { Text(if (state.loadingMore) "Cargando…" else "Cargar más") }
+                                }
+                            }
+                        }
+                    } else LazyColumn(modifier = Modifier.fillMaxSize()) {
                     itemsIndexed(state.items, key = { _, f -> f.id }) { _, file ->
                         FileRow(
                             file = file,
@@ -369,26 +417,9 @@ fun FilesScreen(navController: NavHostController, vm: FilesViewModel = hiltViewM
                                 }
                             },
                             selected = file.id in state.selection,
-                            onClick = {
-                                when {
-                                    state.selection.isNotEmpty() -> vm.toggleSelection(file)
-                                    !file.isFile -> vm.navigateTo(
-                                        file.path?.plus(file.name)?.plus("/")
-                                            ?: (vm.path + file.name + "/")
-                                    )
-                                    else -> when (val action = vm.play(file)) {
-                                        is PlayAction.OpenVideo -> navController.navigate(
-                                            Routes.video(action.url, action.title)
-                                        )
-                                        is PlayAction.OpenImage -> navController.navigate(
-                                            Routes.image(action.url, action.title)
-                                        )
-                                        PlayAction.AudioStarted -> Unit
-                                        PlayAction.HandedOff -> Unit
-                                        PlayAction.None -> actionsFor = file
-                                    }
-                                }
-                            },
+                            thumbnailUrl = mediaUrls.thumbnail(file),
+                            playing = nowPlaying.mediaId == TrackKeys.channel(state.channelId, file.id),
+                            onClick = { onOpen(file) },
                             onLongClick = { vm.toggleSelection(file) },
                             trailing = {
                                 IconButton(onClick = { actionsFor = file }) {
@@ -409,6 +440,7 @@ fun FilesScreen(navController: NavHostController, vm: FilesViewModel = hiltViewM
                         }
                     }
                     item { Spacer(Modifier.height(88.dp)) }
+                    }
                 }
             }
             }
