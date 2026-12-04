@@ -52,7 +52,34 @@ class PlaybackTracker @Inject constructor(
     private val _notices = MutableSharedFlow<String>(extraBufferCapacity = 4)
     val notices: SharedFlow<String> = _notices.asSharedFlow()
 
+    private var appContext: android.content.Context? = null
+
+    /** Keeps the home screen widget in step with the player. */
+    private fun publishWidget() {
+        val p = player
+        val md = p?.mediaMetadata
+        com.mateof.tfm.widget.NowPlayingState.title = if (p != null && p.mediaItemCount > 0) md?.title?.toString() else null
+        com.mateof.tfm.widget.NowPlayingState.artist = md?.artist?.toString()
+        com.mateof.tfm.widget.NowPlayingState.playing = p?.isPlaying == true
+        val ctx = appContext ?: return
+        scope?.launch { com.mateof.tfm.widget.NowPlayingWidget.refresh(ctx) }
+    }
+
+    fun togglePlayPause() {
+        scope?.launch { player?.let { if (it.isPlaying) it.pause() else it.play() } }
+    }
+
+    fun next() {
+        scope?.launch { player?.seekToNextMediaItem() }
+    }
+
     private val listener = object : Player.Listener {
+        override fun onEvents(player: Player, events: Player.Events) {
+            if (events.containsAny(Player.EVENT_MEDIA_ITEM_TRANSITION, Player.EVENT_IS_PLAYING_CHANGED, Player.EVENT_MEDIA_METADATA_CHANGED, Player.EVENT_TIMELINE_CHANGED)) {
+                publishWidget()
+            }
+        }
+
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
             finishCurrent(completed = reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO)
             startTrack(mediaItem)
@@ -74,8 +101,10 @@ class PlaybackTracker @Inject constructor(
         }
     }
 
-    fun attach(player: Player) {
+    fun attach(player: Player, context: android.content.Context) {
         detach()
+        instance = this
+        appContext = context.applicationContext
         this.player = player
         scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
         player.addListener(listener)
@@ -85,6 +114,7 @@ class PlaybackTracker @Inject constructor(
     fun detach() {
         player?.removeListener(listener)
         player = null
+        publishWidget()
         stopTicker()
         scope?.cancel()
         scope = null
@@ -186,12 +216,14 @@ class PlaybackTracker @Inject constructor(
         }
     }
 
-    private companion object {
-        const val TAG = "PlaybackTracker"
-        const val TICK_MS = 1_000L
-        const val RESUME_EVERY_TICKS = 15
-        const val PLAY_COUNTS_AFTER_MS = 30_000L
-        const val LONG_TRACK_MS = 20 * 60_000L
-        const val MIN_RESUME_MS = 10_000L
+    companion object {
+        /** The tracker of the running service, for the widget's buttons. */
+        @Volatile var instance: PlaybackTracker? = null
+        private const val TAG = "PlaybackTracker"
+        private const val TICK_MS = 1_000L
+        private const val RESUME_EVERY_TICKS = 15
+        private const val PLAY_COUNTS_AFTER_MS = 30_000L
+        private const val LONG_TRACK_MS = 20 * 60_000L
+        private const val MIN_RESUME_MS = 10_000L
     }
 }

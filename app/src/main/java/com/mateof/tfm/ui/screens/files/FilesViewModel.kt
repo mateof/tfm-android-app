@@ -98,6 +98,7 @@ class FilesViewModel @Inject constructor(
     private val prefs: ServerPreferences,
     private val events: EventsHubClient,
     private val deleteOps: com.mateof.tfm.data.repo.DeleteOperations,
+    private val offline: com.mateof.tfm.data.offline.OfflineDownloads,
     @ApplicationContext private val appContext: Context
 ) : ViewModel() {
 
@@ -200,6 +201,17 @@ class FilesViewModel @Inject constructor(
             }.onFailure { e -> _state.value = _state.value.copy(busy = false, snackbar = e.userMessage()) }
         }
     }
+
+    val offlineTracks = offline.store.tracks
+
+    fun saveOffline(files: List<ApiFileDto>) {
+        val tracks = files.filter { it.isFile && it.category.equals("audio", true) }
+            .mapNotNull { mediaUrls.channelTrack(it, channelId, channelName) }
+        val n = offline.save(tracks)
+        notify(if (n == 0) "Ya está guardado en el móvil" else "$n pistas guardándose en el móvil")
+    }
+
+    fun saveFolderOffline() = saveOffline(_state.value.items)
 
     fun toggleGrid() {
         viewModelScope.launch { prefs.saveFilesGrid(!_state.value.grid) }
@@ -563,23 +575,11 @@ class FilesViewModel @Inject constructor(
         }
     }
 
+    /** Each file goes as a background upload with its own notification; it survives closing the app. */
     fun uploadFromDevice(uris: List<Uri>) {
         if (uris.isEmpty()) return
-        notify("Subiendo ${uris.size} fichero(s) al canal…")
-        uris.forEach { uri ->
-            uploadScope.launch {
-                runCatching {
-                    val picked = Uploads.describe(appContext, uri)
-                    val part = Uploads.filePart(appContext, picked)
-                    val pathBody = currentPath.toRequestBody("text/plain".toMediaType())
-                    apiCallNullable { filesApi.upload(channelId, part, pathBody) }
-                }.onSuccess {
-                    notify("Subida al servidor completada; enviando a Telegram (ver Transfers)")
-                }.onFailure { e ->
-                    notify("Error subiendo: ${e.userMessage()}")
-                }
-            }
-        }
+        com.mateof.tfm.work.UploadWorker.enqueue(appContext, uris, com.mateof.tfm.work.UploadTarget(channelId, currentPath, channelName.ifBlank { "Canal" }))
+        notify("${uris.size} fichero(s) en cola de subida; sigue el progreso en las notificaciones")
     }
 
     // ------------------------------------------------------------------ strm
@@ -651,6 +651,12 @@ class FilesViewModel @Inject constructor(
                 }
             }
             "photo" -> {
+                // Every photo of the folder, so the viewer can swipe between them.
+                com.mateof.tfm.ui.screens.image.ImageGallery.set(
+                    _state.value.items.filter { it.isFile && it.category.equals("photo", true) }.mapNotNull { p ->
+                        mediaUrls.withKey(p.streamUrl ?: p.downloadUrl)?.let { com.mateof.tfm.ui.screens.image.ImageGallery.Photo(it, p.name) }
+                    }
+                )
                 val url = mediaUrls.withKey(file.streamUrl ?: file.downloadUrl)
                 if (url != null) PlayAction.OpenImage(url, file.name) else PlayAction.None
             }

@@ -41,6 +41,20 @@ object VideoPlayerChoice {
     const val SYSTEM = "system"
 }
 
+data class BackupSettings(
+    val enabled: Boolean = false,
+    val channelId: String? = null,
+    val channelName: String? = null,
+    val path: String = "/",
+    val wifiOnly: Boolean = true,
+    val chargingOnly: Boolean = false,
+    val videos: Boolean = true,
+    // MediaStore DATE_ADDED (ms) of the last item copied; newer ones go next.
+    val since: Long = 0,
+    val lastRun: Long = 0,
+    val lastCount: Int = 0
+)
+
 @Singleton
 class ServerPreferences @Inject constructor(
     @ApplicationContext private val context: Context
@@ -58,6 +72,18 @@ class ServerPreferences @Inject constructor(
         val DYNAMIC_COLOR = booleanPreferencesKey("dynamic_color")
         val SERVER_NOTIFICATIONS = booleanPreferencesKey("server_notifications")
         val FILES_GRID = booleanPreferencesKey("files_grid")
+        val BACKUP_ENABLED = booleanPreferencesKey("backup_enabled")
+        val BACKUP_CHANNEL = stringPreferencesKey("backup_channel")
+        val BACKUP_CHANNEL_NAME = stringPreferencesKey("backup_channel_name")
+        val BACKUP_PATH = stringPreferencesKey("backup_path")
+        val BACKUP_WIFI = booleanPreferencesKey("backup_wifi")
+        val BACKUP_CHARGING = booleanPreferencesKey("backup_charging")
+        val BACKUP_VIDEOS = booleanPreferencesKey("backup_videos")
+        val BACKUP_SINCE = androidx.datastore.preferences.core.longPreferencesKey("backup_since")
+        val BACKUP_LAST_RUN = androidx.datastore.preferences.core.longPreferencesKey("backup_last_run")
+        val BACKUP_LAST_COUNT = androidx.datastore.preferences.core.intPreferencesKey("backup_last_count")
+        val OFFLINE_MP3 = booleanPreferencesKey("offline_mp3")
+        val APP_LOCK = booleanPreferencesKey("app_lock")
     }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -157,6 +183,59 @@ class ServerPreferences @Inject constructor(
     suspend fun saveFilesGrid(value: Boolean) {
         context.dataStore.edit { it[Keys.FILES_GRID] = value }
     }
+
+    // ---------------------------------------------------------- camera backup
+
+    private fun backupOf(p: androidx.datastore.preferences.core.Preferences) = BackupSettings(
+        enabled = p[Keys.BACKUP_ENABLED] ?: false,
+        channelId = p[Keys.BACKUP_CHANNEL],
+        channelName = p[Keys.BACKUP_CHANNEL_NAME],
+        path = p[Keys.BACKUP_PATH] ?: "/",
+        wifiOnly = p[Keys.BACKUP_WIFI] ?: true,
+        chargingOnly = p[Keys.BACKUP_CHARGING] ?: false,
+        videos = p[Keys.BACKUP_VIDEOS] ?: true,
+        since = p[Keys.BACKUP_SINCE] ?: 0L,
+        lastRun = p[Keys.BACKUP_LAST_RUN] ?: 0L,
+        lastCount = p[Keys.BACKUP_LAST_COUNT] ?: 0
+    )
+
+    val backup: StateFlow<BackupSettings> = context.dataStore.data
+        .map { backupOf(it) }
+        .stateIn(scope, SharingStarted.Eagerly, BackupSettings())
+
+    /** The stored settings now, not the cached StateFlow (which can lag a write). */
+    suspend fun readBackup(): BackupSettings = backupOf(context.dataStore.data.first())
+
+    suspend fun saveBackup(transform: (BackupSettings) -> BackupSettings) {
+        // Read inside the edit: the StateFlow can lag behind a write made a moment before.
+        context.dataStore.edit { p ->
+            val b = transform(backupOf(p))
+            p[Keys.BACKUP_ENABLED] = b.enabled
+            b.channelId?.let { p[Keys.BACKUP_CHANNEL] = it }
+            b.channelName?.let { p[Keys.BACKUP_CHANNEL_NAME] = it }
+            p[Keys.BACKUP_PATH] = b.path
+            p[Keys.BACKUP_WIFI] = b.wifiOnly
+            p[Keys.BACKUP_CHARGING] = b.chargingOnly
+            p[Keys.BACKUP_VIDEOS] = b.videos
+            p[Keys.BACKUP_SINCE] = b.since
+            p[Keys.BACKUP_LAST_RUN] = b.lastRun
+            p[Keys.BACKUP_LAST_COUNT] = b.lastCount
+        }
+    }
+
+    /** Offline music saved as MP3 (server-side conversion) instead of the original file. */
+    val offlineMp3: StateFlow<Boolean> = context.dataStore.data
+        .map { it[Keys.OFFLINE_MP3] ?: false }
+        .stateIn(scope, SharingStarted.Eagerly, false)
+
+    suspend fun saveOfflineMp3(value: Boolean) { context.dataStore.edit { it[Keys.OFFLINE_MP3] = value } }
+
+    /** Ask for the fingerprint (or the screen lock) when opening the app. */
+    val appLock: StateFlow<Boolean> = context.dataStore.data
+        .map { it[Keys.APP_LOCK] ?: false }
+        .stateIn(scope, SharingStarted.Eagerly, false)
+
+    suspend fun saveAppLock(value: Boolean) { context.dataStore.edit { it[Keys.APP_LOCK] = value } }
 
     suspend fun awaitLoaded(): ServerConfig = configFlow.first()
 }

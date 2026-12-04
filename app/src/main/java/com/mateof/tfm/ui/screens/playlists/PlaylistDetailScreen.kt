@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.OfflinePin
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.outlined.Audiotrack
@@ -81,7 +82,8 @@ class PlaylistDetailViewModel @Inject constructor(
     private val api: PlaylistsApi,
     private val filesApi: FilesApi,
     private val mediaUrls: MediaUrls,
-    private val player: PlayerConnection
+    private val player: PlayerConnection,
+    private val offline: com.mateof.tfm.data.offline.OfflineDownloads
 ) : ViewModel() {
 
     private val id: String = savedState.get<String>("id") ?: ""
@@ -175,6 +177,23 @@ class PlaylistDetailViewModel @Inject constructor(
         }
     }
 
+    /** Keeps the whole list on the phone for listening without a connection. */
+    fun saveOffline() {
+        val playlist = _state.value.playlist ?: return
+        viewModelScope.launch {
+            _state.value = _state.value.copy(busy = true)
+            val tracks = coroutineScope {
+                val semaphore = Semaphore(6)
+                playlist.tracks.map { t -> async { semaphore.withPermit { resolveTrack(t) } } }.awaitAll()
+            }.filterNotNull()
+            val queued = offline.save(tracks)
+            _state.value = _state.value.copy(
+                busy = false,
+                snackbar = if (queued == 0) "Ya está todo guardado en el móvil" else "$queued pistas guardándose en el móvil"
+            )
+        }
+    }
+
     fun downloadToServer() {
         viewModelScope.launch {
             runCatching { apiCallNullable { api.download(id) } }
@@ -225,6 +244,9 @@ fun PlaylistDetailScreen(
                     }
                 },
                 actions = {
+                    IconButton(onClick = vm::saveOffline) {
+                        Icon(androidx.compose.material.icons.Icons.Outlined.OfflinePin, "Guardar en el móvil (sin conexión)")
+                    }
                     IconButton(onClick = vm::downloadToServer) {
                         Icon(Icons.Outlined.CloudDownload, "Descargar al servidor")
                     }

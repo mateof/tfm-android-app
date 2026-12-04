@@ -380,6 +380,11 @@ fun SettingsScreen(navController: NavHostController, vm: SettingsViewModel = hil
 
                 Spacer(Modifier.height(16.dp))
 
+                // --------------------------------------------------- device
+                DeviceSettingsSection()
+
+                Spacer(Modifier.height(16.dp))
+
                 // --------------------------------------------------- server
                 SectionCard(icon = { Icon(Icons.Outlined.Dns, null) }, title = "Servidor") {
                     InfoLine("URL", state.serverUrl)

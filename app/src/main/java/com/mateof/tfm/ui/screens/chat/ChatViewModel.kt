@@ -340,7 +340,14 @@ class ChatViewModel @Inject constructor(
                 val url = mediaUrls.messageContent(channelId, message.id) ?: return PlayAction.None
                 if (videoPlayers.launchExternal(url, name)) PlayAction.HandedOff else PlayAction.OpenVideo(url, name)
             }
-            "photo" -> mediaUrls.messageContent(channelId, message.id)?.let { PlayAction.OpenImage(it, name) } ?: PlayAction.None
+            "photo" -> {
+                com.mateof.tfm.ui.screens.image.ImageGallery.set(
+                    siblings.filter { it.mediaType.equals("photo", true) }.mapNotNull { p ->
+                        mediaUrls.messageContent(channelId, p.id)?.let { com.mateof.tfm.ui.screens.image.ImageGallery.Photo(it, p.fileName ?: "Foto ${p.id}") }
+                    }
+                )
+                mediaUrls.messageContent(channelId, message.id)?.let { PlayAction.OpenImage(it, name) } ?: PlayAction.None
+            }
             else -> PlayAction.None
         }
     }

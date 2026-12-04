@@ -29,6 +29,7 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.History
+import androidx.compose.material.icons.outlined.OfflinePin
 import androidx.compose.material.icons.outlined.LibraryMusic
 import androidx.compose.material.icons.outlined.QueueMusic
 import androidx.compose.material.icons.outlined.Search
@@ -97,7 +98,7 @@ import kotlinx.coroutines.launch
 import javax.inject.Inject
 
 enum class MusicTab(val label: String) {
-    PLAYLISTS("Listas"), FAVORITES("Favoritas"), RECENT("Recientes"), TOP("Más escuchadas"), RESUME("Continuar")
+    PLAYLISTS("Listas"), FAVORITES("Favoritas"), OFFLINE("En el móvil"), RECENT("Recientes"), TOP("Más escuchadas"), RESUME("Continuar")
 }
 
 /** A track of the shared player data with what the row shows. */
@@ -125,8 +126,33 @@ data class MusicUiState(
 class MusicViewModel @Inject constructor(
     private val playerData: PlayerDataRepository,
     private val mediaUrls: MediaUrls,
-    private val player: PlayerConnection
+    private val player: PlayerConnection,
+    private val offline: com.mateof.tfm.data.offline.OfflineDownloads
 ) : ViewModel() {
+
+    val offlineTracks = offline.store.tracks
+
+    /** The saved tracks as rows; they play from the phone (PlayerConnection swaps in the file). */
+    fun offlineRows(map: Map<String, com.mateof.tfm.data.offline.OfflineTrack>): List<MusicTrack> =
+        map.values.sortedByDescending { it.addedAt }.map { o ->
+            val ch = com.mateof.tfm.data.repo.TrackKeys.parseChannel(o.key)
+            val local = com.mateof.tfm.data.repo.TrackKeys.parseLocal(o.key)
+            MusicTrack(
+                PlayerTrackDto(
+                    key = o.key, channelId = ch?.first, fileId = ch?.second, isLocalFile = local != null, filePath = local,
+                    fileName = o.fileName, channelName = o.channelName, title = o.title, artist = o.artist, fileSize = o.size
+                ),
+                listOfNotNull(o.artist ?: o.channelName, com.mateof.tfm.core.Format.bytes(o.size)).joinToString(" · ")
+            )
+        }
+
+    fun removeOffline(key: String) = offline.store.remove(key)
+
+    fun saveOffline(list: List<MusicTrack>) {
+        val n = offline.save(list.mapNotNull { mediaUrls.playerTrack(it.track) })
+        _state.update { it.copy(snackbar = if (n == 0) "Ya está todo en el móvil" else "$n pistas guardándose en el móvil") }
+    }
+
 
     private val _state = MutableStateFlow(MusicUiState())
     val state = _state.asStateFlow()
@@ -139,7 +165,7 @@ class MusicViewModel @Inject constructor(
 
     fun setTab(tab: MusicTab) {
         _state.update { it.copy(tab = tab) }
-        if (tab != MusicTab.PLAYLISTS) load()
+        if (tab != MusicTab.PLAYLISTS && tab != MusicTab.OFFLINE) load()
     }
 
     fun load(refresh: Boolean = false) {
@@ -218,6 +244,7 @@ fun MusicScreen(
     val playlists by playlistsVm.state.collectAsStateWithLifecycle()
     val favoriteKeys by vm.favoriteKeys.collectAsStateWithLifecycle()
     val nowPlaying by vm.nowPlaying.collectAsStateWithLifecycle()
+    val offlineMap by vm.offlineTracks.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
     var showCreate by rememberSaveable { mutableStateOf(false) }
     var deleteFor by remember { mutableStateOf<com.mateof.tfm.data.model.PlaylistDto?>(null) }
@@ -270,6 +297,7 @@ fun MusicScreen(
                                     when (t) {
                                         MusicTab.PLAYLISTS -> Icons.Outlined.QueueMusic
                                         MusicTab.FAVORITES -> Icons.Filled.Favorite
+                                        MusicTab.OFFLINE -> Icons.Outlined.OfflinePin
                                         MusicTab.RECENT -> Icons.Outlined.History
                                         MusicTab.TOP -> Icons.Outlined.TrendingUp
                                         MusicTab.RESUME -> Icons.Outlined.Update
@@ -289,6 +317,21 @@ fun MusicScreen(
                     modifier = Modifier.fillMaxSize()
                 ) { tab ->
                     when {
+                        tab == MusicTab.OFFLINE -> {
+                            val rows = vm.offlineRows(offlineMap)
+                            if (rows.isEmpty()) EmptyState("Nada guardado en el móvil.\nUsa «Guardar sin conexión» en una canción, una carpeta o una lista.")
+                            else TrackList(
+                                list = rows,
+                                favoriteKeys = favoriteKeys,
+                                playingKey = nowPlaying.mediaId,
+                                isPlaying = nowPlaying.isPlaying,
+                                onPlay = { i -> vm.play(rows, i) },
+                                onShuffle = { vm.play(rows, 0, shuffle = true) },
+                                onFavorite = { vm.toggleFavorite(it.track) },
+                                onRemove = { it.track.key?.let(vm::removeOffline) },
+                                header = "${rows.size} pistas · ${com.mateof.tfm.core.Format.bytes(offlineMap.values.sumOf { it.size })}"
+                            )
+                        }
                         tab == MusicTab.PLAYLISTS -> PlaylistsBody(
                             loading = playlists.loading,
                             error = playlists.error,
@@ -330,7 +373,9 @@ fun MusicScreen(
                                         isPlaying = nowPlaying.isPlaying,
                                         onPlay = { i -> vm.play(list, i) },
                                         onShuffle = { vm.play(list, 0, shuffle = true) },
-                                        onFavorite = { vm.toggleFavorite(it.track) }
+                                        onFavorite = { vm.toggleFavorite(it.track) },
+                                        onSaveOffline = if (tab == MusicTab.FAVORITES) ({ vm.saveOffline(list) }) else null,
+                                        offlineKeys = offlineMap.keys
                                     )
                                 }
                             }
@@ -416,14 +461,24 @@ private fun TrackList(
     isPlaying: Boolean,
     onPlay: (Int) -> Unit,
     onShuffle: () -> Unit,
-    onFavorite: (MusicTrack) -> Unit
+    onFavorite: (MusicTrack) -> Unit,
+    onSaveOffline: (() -> Unit)? = null,
+    onRemove: ((MusicTrack) -> Unit)? = null,
+    offlineKeys: Set<String> = emptySet(),
+    header: String? = null
 ) {
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
+        if (header != null) item(key = "header") {
+            Text(header, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp))
+        }
         item(key = "actions") {
             Row(
                 Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
+                if (onSaveOffline != null) {
+                    IconButton(onClick = onSaveOffline) { Icon(Icons.Outlined.OfflinePin, "Guardar todas en el móvil") }
+                }
                 FilledTonalButton(onClick = { onPlay(0) }) {
                     Icon(Icons.Filled.PlayArrow, null, Modifier.size(18.dp))
                     Text("Reproducir", Modifier.padding(start = 6.dp))
@@ -475,6 +530,12 @@ private fun TrackList(
                         overflow = TextOverflow.Ellipsis
                     )
                     t.progress?.let { ProgressLine(it, Modifier.padding(top = 6.dp), track = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.1f)) }
+                }
+                if (key != null && key in offlineKeys && onRemove == null) {
+                    Icon(Icons.Outlined.OfflinePin, "En el móvil", tint = TfmTheme.colors.success, modifier = Modifier.size(16.dp))
+                }
+                if (onRemove != null) {
+                    IconButton(onClick = { onRemove(t) }) { Icon(Icons.Outlined.Delete, "Quitar del móvil", tint = MaterialTheme.colorScheme.onSurfaceVariant) }
                 }
                 val fav = key != null && key in favoriteKeys
                 IconButton(onClick = { onFavorite(t) }) {

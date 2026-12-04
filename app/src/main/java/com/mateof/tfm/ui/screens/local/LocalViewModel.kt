@@ -226,21 +226,11 @@ class LocalViewModel @Inject constructor(
         }
     }
 
+    /** Each file goes as a background upload with its own notification; it survives closing the app. */
     fun uploadFromDevice(uris: List<Uri>) {
         if (uris.isEmpty()) return
-        notify("Subiendo ${uris.size} fichero(s) al almacenamiento del servidor…")
-        val path = _state.value.path
-        uris.forEach { uri ->
-            uploadScope.launch {
-                runCatching {
-                    val picked = Uploads.describe(appContext, uri)
-                    val part = Uploads.filePart(appContext, picked)
-                    val pathBody = path.ifBlank { null }?.toRequestBody("text/plain".toMediaType())
-                    apiCall { localApi.upload(part, pathBody) }
-                }.onSuccess { notify("Subida completada") }
-                    .onFailure { e -> notify("Error subiendo: ${e.userMessage()}") }
-            }
-        }
+        com.mateof.tfm.work.UploadWorker.enqueue(appContext, uris, com.mateof.tfm.work.UploadTarget(null, _state.value.path, "Almacenamiento local"))
+        notify("${uris.size} fichero(s) en cola de subida; sigue el progreso en las notificaciones")
     }
 
     // ------------------------------------------------------ upload to channel

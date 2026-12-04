@@ -1,5 +1,6 @@
 package com.mateof.tfm.ui.screens.files
 
+import androidx.compose.material.icons.outlined.OfflinePin
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.automirrored.outlined.Chat
 import androidx.compose.foundation.layout.Arrangement
@@ -271,6 +272,11 @@ fun FilesScreen(navController: NavHostController, vm: FilesViewModel = hiltViewM
                                 }
                             )
                             DropdownMenuItem(
+                                text = { Text("Guardar los audios sin conexión") },
+                                leadingIcon = { Icon(Icons.Outlined.OfflinePin, null) },
+                                onClick = { showOverflow = false; vm.saveFolderOffline() }
+                            )
+                            DropdownMenuItem(
                                 text = { Text("Compartir carpeta como colección…") },
                                 leadingIcon = { Icon(Icons.Outlined.Share, null) },
                                 onClick = {
@@ -489,6 +495,12 @@ fun FilesScreen(navController: NavHostController, vm: FilesViewModel = hiltViewM
                     headlineContent = { Text("Reproducir") },
                     leadingContent = { Icon(Icons.Outlined.PlayArrow, null) },
                     modifier = Modifier.clickable { vm.play(file); actionsFor = null }
+                )
+                ListItem(
+                    headlineContent = { Text("Guardar sin conexión") },
+                    supportingContent = { Text("Para escucharla en el móvil sin red") },
+                    leadingContent = { Icon(Icons.Outlined.OfflinePin, null) },
+                    modifier = Modifier.clickable { vm.saveOffline(listOf(file)); actionsFor = null }
                 )
                 ListItem(
                     headlineContent = { Text("Añadir a playlist") },

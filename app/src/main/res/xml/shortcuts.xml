@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut android:shortcutId="search" android:enabled="true" android:icon="@drawable/ic_shortcut_search"
+        android:shortcutShortLabel="@string/shortcut_search">
+        <intent android:action="android.intent.action.VIEW"
+            android:targetPackage="com.mateof.tfm" android:targetClass="com.mateof.tfm.MainActivity">
+            <extra android:name="com.mateof.tfm.ROUTE" android:value="search" />
+        </intent>
+    </shortcut>
+    <shortcut android:shortcutId="music" android:enabled="true" android:icon="@drawable/ic_shortcut_music"
+        android:shortcutShortLabel="@string/shortcut_music">
+        <intent android:action="android.intent.action.VIEW"
+            android:targetPackage="com.mateof.tfm" android:targetClass="com.mateof.tfm.MainActivity">
+            <extra android:name="com.mateof.tfm.ROUTE" android:value="music" />
+        </intent>
+    </shortcut>
+    <shortcut android:shortcutId="library" android:enabled="true" android:icon="@drawable/ic_shortcut_library"
+        android:shortcutShortLabel="@string/shortcut_library">
+        <intent android:action="android.intent.action.VIEW"
+            android:targetPackage="com.mateof.tfm" android:targetClass="com.mateof.tfm.MainActivity">
+            <extra android:name="com.mateof.tfm.ROUTE" android:value="library" />
+        </intent>
+    </shortcut>
+    <shortcut android:shortcutId="transfers" android:enabled="true" android:icon="@drawable/ic_shortcut_transfers"
+        android:shortcutShortLabel="@string/shortcut_transfers">
+        <intent android:action="android.intent.action.VIEW"
+            android:targetPackage="com.mateof.tfm" android:targetClass="com.mateof.tfm.MainActivity">
+            <extra android:name="com.mateof.tfm.ROUTE" android:value="transfers" />
+        </intent>
+    </shortcut>
+</shortcuts>
