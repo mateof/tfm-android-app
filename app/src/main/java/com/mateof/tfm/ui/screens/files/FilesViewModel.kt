@@ -99,6 +99,8 @@ class FilesViewModel @Inject constructor(
     private val events: EventsHubClient,
     private val deleteOps: com.mateof.tfm.data.repo.DeleteOperations,
     private val offline: com.mateof.tfm.data.offline.OfflineDownloads,
+    private val audioDetails: com.mateof.tfm.data.repo.AudioDetails,
+    private val cueSheets: com.mateof.tfm.data.repo.CueSheets,
     @ApplicationContext private val appContext: Context
 ) : ViewModel() {
 
@@ -115,6 +117,14 @@ class FilesViewModel @Inject constructor(
         FilesUiState(channelId = channelId, channelName = channelName)
     )
     val state = _state.asStateFlow()
+
+    /** Telegram's title, performer and duration of the audio files listed. */
+    val audioInfo = audioDetails.info
+    fun describeAudio(file: ApiFileDto): String? = audioDetails.describe(channelId, file.id)
+
+    /** The cue sheet being shown, if any. */
+    val cue = com.mateof.tfm.ui.components.CueController(viewModelScope, cueSheets, player, channelId, channelName, collectionId)
+    val cueSupported: Boolean get() = cueSheets.supported
 
     // Uploads should survive the screen being closed.
     private val uploadScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -206,7 +216,7 @@ class FilesViewModel @Inject constructor(
 
     fun saveOffline(files: List<ApiFileDto>) {
         val tracks = files.filter { it.isFile && it.category.equals("audio", true) }
-            .mapNotNull { mediaUrls.channelTrack(it, channelId, channelName) }
+            .mapNotNull { mediaUrls.channelTrack(it, channelId, channelName)?.let { t -> audioDetails.enrich(t, mediaUrls) } }
         val n = offline.save(tracks)
         notify(if (n == 0) "Ya está guardado en el móvil" else "$n pistas guardándose en el móvil")
     }
@@ -285,6 +295,7 @@ class FilesViewModel @Inject constructor(
                     Triple(paged.items, paged.items.items, paged.page?.hasNext == true)
                 }
             }.onSuccess { (contents, items, hasNext) ->
+                viewModelScope.launch { audioDetails.load(channelId, items, collectionId) }
                 _state.value = _state.value.copy(
                     loading = false,
                     loadingMore = false,
@@ -637,7 +648,7 @@ class FilesViewModel @Inject constructor(
                 }
                 val index = audios.indexOfFirst { it.id == file.id }.coerceAtLeast(0)
                 player.playQueue(
-                    audios.mapNotNull { mediaUrls.channelTrack(it, channelId, channelName) },
+                    audios.mapNotNull { mediaUrls.channelTrack(it, channelId, channelName)?.let { t -> audioDetails.enrich(t, mediaUrls) } },
                     index
                 )
                 PlayAction.AudioStarted

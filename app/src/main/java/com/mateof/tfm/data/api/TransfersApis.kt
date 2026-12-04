@@ -110,6 +110,9 @@ interface TransfersApi {
 
 interface LocalApi {
 
+    @GET("api/v1/local/cue")
+    suspend fun cue(@Query("path") path: String): ApiEnvelope<com.mateof.tfm.data.model.CueSheetDto>
+
     @GET("api/v1/local")
     suspend fun browse(
         @Query("path") path: String? = null,

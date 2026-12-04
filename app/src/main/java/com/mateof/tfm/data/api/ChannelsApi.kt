@@ -215,6 +215,19 @@ interface FilesApi {
     ): ApiEnvelope<OperationResultDto>
 
     // 202 Accepted: the files are pulled into the server's streaming cache.
+    @GET("api/v1/channels/{channelId}/files/{fileId}/cue")
+    suspend fun cue(
+        @Path("channelId") channelId: String,
+        @Path("fileId") fileId: String,
+        @Query("collectionId") collectionId: String? = null
+    ): ApiEnvelope<com.mateof.tfm.data.model.CueSheetDto>
+
+    @POST("api/v1/channels/{channelId}/files/audio-info")
+    suspend fun audioInfo(
+        @Path("channelId") channelId: String,
+        @Body body: com.mateof.tfm.data.model.AudioInfoRequest
+    ): ApiEnvelope<List<com.mateof.tfm.data.model.AudioInfoDto>>
+
     @POST("api/v1/channels/{channelId}/files/preload")
     suspend fun preload(
         @Path("channelId") channelId: String,

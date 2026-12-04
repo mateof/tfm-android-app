@@ -63,8 +63,13 @@ class LocalViewModel @Inject constructor(
     private val externalOpener: ExternalOpener,
     private val videoPlayers: VideoPlayers,
     private val deleteOps: com.mateof.tfm.data.repo.DeleteOperations,
+    private val cueSheets: com.mateof.tfm.data.repo.CueSheets,
     @ApplicationContext private val appContext: Context
 ) : ViewModel() {
+
+    /** The cue sheet being shown, if any. */
+    val cue = com.mateof.tfm.ui.components.CueController(viewModelScope, cueSheets, player, null, null)
+    val cueSupported: Boolean get() = cueSheets.supported
 
     val nowPlaying = player.nowPlaying
 

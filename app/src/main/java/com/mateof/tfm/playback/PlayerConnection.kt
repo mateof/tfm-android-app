@@ -4,6 +4,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.net.Uri
 import android.os.Bundle
+import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
@@ -41,8 +42,22 @@ data class QueueTrack(
         channelId != null && fileId != null -> TrackKeys.channel(channelId, fileId)
         localPath != null -> TrackKeys.local(localPath)
         else -> url
-    }
-)
+    },
+    val album: String? = null,
+    // A track of a cue sheet is a slice of its file: where it starts and ends, in ms.
+    val clipStartMs: Long = 0,
+    val clipEndMs: Long? = null
+) {
+    /** The key of the whole file, which is what an offline copy is saved under. */
+    val fileKey: String
+        get() = when {
+            channelId != null && fileId != null -> TrackKeys.channel(channelId, fileId)
+            localPath != null -> TrackKeys.local(localPath)
+            else -> mediaId
+        }
+
+    val isClip: Boolean get() = clipStartMs > 0 || clipEndMs != null
+}
 
 data class NowPlaying(
     val title: String? = null,
@@ -216,13 +231,23 @@ fun QueueTrack.asMediaItem(offline: com.mateof.tfm.data.offline.OfflineStore? = 
         putString(TrackExtras.FILE_NAME, fileName ?: title)
         sizeBytes?.let { putLong(TrackExtras.SIZE, it) }
     }
-    return MediaItem.Builder()
-        .setUri(offline?.localUri(mediaId) ?: url)
+    val builder = MediaItem.Builder()
+    if (isClip) {
+        builder.setClippingConfiguration(
+            MediaItem.ClippingConfiguration.Builder()
+                .setStartPositionMs(clipStartMs)
+                .setEndPositionMs(clipEndMs ?: C.TIME_END_OF_SOURCE)
+                .build()
+        )
+    }
+    return builder
+        .setUri(offline?.localUri(mediaId) ?: offline?.localUri(fileKey) ?: url)
         .setMediaId(mediaId)
         .setMediaMetadata(
             MediaMetadata.Builder()
                 .setTitle(title)
                 .setArtist(artist)
+                .setAlbumTitle(album)
                 .setArtworkUri(artworkUrl?.let { Uri.parse(it) })
                 .setIsBrowsable(false)
                 .setIsPlayable(true)

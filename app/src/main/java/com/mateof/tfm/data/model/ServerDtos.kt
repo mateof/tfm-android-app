@@ -27,6 +27,8 @@ object Feature {
     const val PLAYER_SYNC = "player.sync"
     const val TRANSFERS_REMOVE = "transfers.remove"
     const val DELETE_OPERATIONS = "files.deleteOperations"
+    const val CUE = "files.cue"
+    const val AUDIO_INFO = "files.audioInfo"
 }
 
 // ---------------------------------------------------------------------------
@@ -383,3 +385,47 @@ data class LogEntryDto(
     val exception: String? = null,
     val version: String? = null
 )
+
+// ---------------------------------------------------------------------------
+// Cue sheets and Telegram audio details
+// ---------------------------------------------------------------------------
+
+/** A cue sheet matched with the audio files next to it (`files/{id}/cue`, `local/cue`). */
+@Serializable
+data class CueSheetDto(
+    val id: String = "",
+    val name: String = "",
+    val title: String? = null,
+    val performer: String? = null,
+    val date: String? = null,
+    val genre: String? = null,
+    val tracks: List<CueTrackDto> = emptyList(),
+    val missingFiles: List<String> = emptyList()
+)
+
+/** A slice of an audio file: [start] and [end] in seconds, no end = to the end of the file. */
+@Serializable
+data class CueTrackDto(
+    val number: Int = 0,
+    val title: String? = null,
+    val performer: String? = null,
+    val start: Double = 0.0,
+    val end: Double? = null,
+    val fileName: String = "",
+    val file: ApiFileDto? = null
+)
+
+/** What Telegram keeps about an audio document, read without downloading it. */
+@Serializable
+data class AudioInfoDto(
+    val fileId: String = "",
+    val messageId: Int? = null,
+    val duration: Int? = null,
+    val title: String? = null,
+    val performer: String? = null,
+    val hasCover: Boolean = false,
+    val coverUrl: String? = null
+)
+
+@Serializable
+data class AudioInfoRequest(val fileIds: List<String>, val collectionId: String? = null)

@@ -113,6 +113,9 @@ private val FILTERS = listOf(
 fun FilesScreen(navController: NavHostController, vm: FilesViewModel = hiltViewModel()) {
     val state by vm.state.collectAsStateWithLifecycle()
     val nowPlaying by vm.nowPlaying.collectAsStateWithLifecycle()
+    val cueUi by vm.cue.state.collectAsStateWithLifecycle()
+    val audioInfo by vm.audioInfo.collectAsStateWithLifecycle()
+    cueUi?.let { com.mateof.tfm.ui.components.CueSheetSheet(vm.cue, it) }
     val mediaUrls = com.mateof.tfm.ui.screens.channels.rememberMediaUrls()
     val snackbarHostState = remember { SnackbarHostState() }
 
@@ -388,6 +391,7 @@ fun FilesScreen(navController: NavHostController, vm: FilesViewModel = hiltViewM
                     val onOpen: (ApiFileDto) -> Unit = { file ->
                         when {
                             state.selection.isNotEmpty() -> vm.toggleSelection(file)
+                            vm.cueSupported && com.mateof.tfm.data.repo.CueSheets.isCue(file) -> vm.cue.open(file.id, file.name)
                             !file.isFile -> vm.navigateTo(
                                 file.path?.plus(file.name)?.plus("/")
                                     ?: (vm.path + file.name + "/")
@@ -437,8 +441,9 @@ fun FilesScreen(navController: NavHostController, vm: FilesViewModel = hiltViewM
                     itemsIndexed(state.items, key = { _, f -> f.id }) { _, file ->
                         FileRow(
                             file = file,
-                            subtitle = buildString {
+                            subtitle = vm.describeAudio(file) ?: buildString {
                                 if (file.isFile) {
+                                    if (vm.cueSupported && com.mateof.tfm.data.repo.CueSheets.isCue(file)) append("Álbum CUE  ·  ")
                                     append(file.sizeText ?: Format.bytes(file.size))
                                     file.type?.let { append("  ·  ").append(it) }
                                 } else {
@@ -446,7 +451,8 @@ fun FilesScreen(navController: NavHostController, vm: FilesViewModel = hiltViewM
                                 }
                             },
                             selected = file.id in state.selection,
-                            thumbnailUrl = mediaUrls.thumbnail(file),
+                            thumbnailUrl = mediaUrls.thumbnail(file) ?: audioInfo[file.id.let { "${state.channelId}:$it" }]
+                                ?.takeIf { it.hasCover }?.coverUrl?.let { mediaUrls.absolute(it) },
                             playing = nowPlaying.mediaId == TrackKeys.channel(state.channelId, file.id),
                             onClick = { onOpen(file) },
                             onLongClick = { vm.toggleSelection(file) },
