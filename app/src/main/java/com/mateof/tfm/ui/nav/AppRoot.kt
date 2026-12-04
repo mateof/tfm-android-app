@@ -68,7 +68,7 @@ import com.mateof.tfm.ui.screens.library.LibraryItemScreen
 import com.mateof.tfm.ui.screens.library.LibraryScreen
 import com.mateof.tfm.ui.screens.local.LocalScreen
 import com.mateof.tfm.ui.screens.login.LoginScreen
-import com.mateof.tfm.ui.screens.messages.MessagesScreen
+import com.mateof.tfm.ui.screens.chat.ChatScreen
 import com.mateof.tfm.ui.screens.music.MusicScreen
 import com.mateof.tfm.ui.screens.player.PlayerScreen
 import com.mateof.tfm.ui.screens.playlists.PlaylistDetailScreen
@@ -90,12 +90,15 @@ object Routes {
     const val SETTINGS = "settings"
     const val PLAYER = "player"
     const val SEARCH = "search"
+    const val LIBRARY_REVIEW = "library/review"
+    const val SYSTEM = "system"
 
-    fun files(channelId: String, name: String, path: String = "/") =
-        "files/$channelId?name=${Uri.encode(name)}&path=${Uri.encode(path)}"
+    fun files(channelId: String, name: String, path: String = "/", collectionId: String? = null) =
+        "files/$channelId?name=${Uri.encode(name)}&path=${Uri.encode(path)}&collection=${Uri.encode(collectionId ?: "")}"
 
-    fun messages(channelId: String, name: String) =
-        "messages/$channelId?name=${Uri.encode(name)}"
+    /** The chat of a channel, optionally opened at [messageId]. */
+    fun chat(channelId: String, name: String, messageId: Long? = null) =
+        "chat/$channelId?name=${Uri.encode(name)}&message=${messageId ?: ""}"
 
     fun playlist(id: String) = "playlist/$id"
 
@@ -288,9 +291,11 @@ fun AppRoot(vm: AppRootViewModel = hiltViewModel()) {
             composable(Routes.SETTINGS) { SettingsScreen(navController) }
             composable(Routes.PLAYER) { PlayerScreen(navController) }
             composable(Routes.SEARCH) { SearchScreen(navController) }
-            composable("files/{channelId}?name={name}&path={path}") { FilesScreen(navController) }
-            composable("messages/{channelId}?name={name}") { MessagesScreen(navController) }
+            composable("files/{channelId}?name={name}&path={path}&collection={collection}") { FilesScreen(navController) }
+            composable("chat/{channelId}?name={name}&message={message}") { ChatScreen(navController) }
             composable("playlist/{id}") { PlaylistDetailScreen(navController) }
+            composable(Routes.SYSTEM) { com.mateof.tfm.ui.screens.system.SystemScreen(navController) }
+            composable(Routes.LIBRARY_REVIEW) { com.mateof.tfm.ui.screens.library.LibraryReviewScreen(navController) }
             composable("library/item/{id}") { LibraryItemScreen(navController) }
             composable("video?url={url}&title={title}&channelId={channelId}&fileId={fileId}") {
                 VideoPlayerScreen(navController)

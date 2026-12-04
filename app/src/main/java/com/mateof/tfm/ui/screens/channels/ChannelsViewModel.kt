@@ -91,8 +91,55 @@ class ChannelsViewModel @Inject constructor(
     private val transfersApi: TransfersApi,
     private val configApi: com.mateof.tfm.data.api.ConfigApi,
     private val prefs: ServerPreferences,
-    events: com.mateof.tfm.data.signalr.EventsHubClient
+    events: com.mateof.tfm.data.signalr.EventsHubClient,
+    @dagger.hilt.android.qualifiers.ApplicationContext private val appContext: android.content.Context
 ) : ViewModel() {
+
+    init {
+        // An imported share shows up once its import ends.
+        viewModelScope.launch {
+            events.imports.collect { e ->
+                if (e.done && e.kind == "share") {
+                    _state.value = _state.value.copy(
+                        snackbar = if (e.error != null) "La importación falló: ${e.error}" else "Colección importada"
+                    )
+                    if (_state.value.tab == ChannelsTab.SHARED) load()
+                }
+            }
+        }
+    }
+
+    /**
+     * Imports a share file picked on the device: the JSON of an export (as the
+     * app saves it) or the `.tfm` archive the web exports.
+     */
+    fun importShare(uri: android.net.Uri) {
+        viewModelScope.launch {
+            _state.value = _state.value.copy(busy = true)
+            runCatching {
+                val picked = com.mateof.tfm.util.Uploads.describe(appContext, uri)
+                val head = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    appContext.contentResolver.openInputStream(uri)?.use { s -> ByteArray(1).also { s.read(it) } }
+                }
+                if (head != null && head[0] == '{'.code.toByte()) {
+                    val text = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                        appContext.contentResolver.openInputStream(uri)!!.bufferedReader().use { it.readText() }
+                    }
+                    val json = kotlinx.serialization.json.Json.parseToJsonElement(text) as kotlinx.serialization.json.JsonObject
+                    // Our own exports are the bare model; the API wants it under "share".
+                    val body = if (json.containsKey("share")) json
+                    else kotlinx.serialization.json.JsonObject(mapOf("share" to json))
+                    com.mateof.tfm.core.apiCallNullable { sharesApi.importJson(body) }
+                } else {
+                    com.mateof.tfm.core.apiCallNullable { sharesApi.importFile(com.mateof.tfm.util.Uploads.filePart(appContext, picked)) }
+                }
+            }.onSuccess {
+                _state.value = _state.value.copy(busy = false, snackbar = "Importando la colección… aparecerá en Compartidos")
+            }.onFailure { e ->
+                _state.value = _state.value.copy(busy = false, snackbar = e.userMessage())
+            }
+        }
+    }
 
     /** Scans running on the server right now, by channel id (pushed by /hubs/events). */
     val liveScans = events.refreshProgress

@@ -152,3 +152,57 @@ private fun FilterLine(f: RefreshFilterProgressDto) {
         }
     }
 }
+
+/** A background delete: what it is doing, how far it got and a cancel button. */
+@Composable
+fun DeleteProgressCard(
+    op: com.mateof.tfm.data.model.DeleteProgressEventDto,
+    onCancel: () -> Unit,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val total = op.totalFiles + op.totalFolders
+    val done = op.processedFiles + op.processedFolders
+    val fraction = if (op.counted && total > 0) done.toFloat() / total else null
+    val animated by animateFloatAsState(fraction ?: 0f, label = "delete")
+    Card(
+        modifier = modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp).animateContentSize(),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.25f)),
+        shape = MaterialTheme.shapes.large
+    ) {
+        Column(Modifier.padding(14.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        when (op.phase) {
+                            "counting" -> "Contando lo que hay que borrar…"
+                            "waiting" -> "Telegram pide esperar…"
+                            "done" -> "Borrado terminado"
+                            "failed" -> "El borrado falló"
+                            "cancelled" -> "Borrado cancelado"
+                            else -> if (op.cancelRequested) "Cancelando…" else "Borrando ${op.itemCount} elementos"
+                        },
+                        style = MaterialTheme.typography.titleSmall
+                    )
+                    Text(
+                        buildString {
+                            if (op.counted) append("$done de $total")
+                            if (op.messagesDeleted > 0) append(" · ${op.messagesDeleted} mensajes de Telegram")
+                            if (op.indexOnly) append(" · solo el índice")
+                            op.currentItem?.takeIf { !op.finished }?.let { append("\n").append(it) }
+                        }.trim().ifBlank { "Preparando…" },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2
+                    )
+                }
+                if (!op.finished && !op.cancelRequested) TextButton(onClick = onCancel) { Text("Cancelar") }
+                if (op.finished) TextButton(onClick = onDismiss) { Text("Cerrar") }
+            }
+            if (!op.finished) {
+                if (fraction == null) LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 10.dp))
+                else LinearProgressIndicator(progress = { animated }, modifier = Modifier.fillMaxWidth().padding(top = 10.dp))
+            }
+        }
+    }
+}

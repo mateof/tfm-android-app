@@ -29,6 +29,7 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Movie
+import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Tv
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -169,6 +170,7 @@ fun LibraryItemScreen(navController: NavHostController, vm: LibraryItemViewModel
     val state by vm.state.collectAsStateWithLifecycle()
     val urls = rememberMediaUrls()
     val snackbar = remember { SnackbarHostState() }
+    var identify by remember { mutableStateOf<IdentifyTarget?>(null) }
 
     // Reload on every visit: coming back from the player changes the progress.
     LaunchedEffect(Unit) { vm.load() }
@@ -315,7 +317,26 @@ fun LibraryItemScreen(navController: NavHostController, vm: LibraryItemViewModel
         ) {
             Icon(Icons.AutoMirrored.Filled.ArrowBack, "Atrás", tint = Color.White)
         }
+        state.item?.let { item ->
+            IconButton(
+                onClick = {
+                    identify = IdentifyTarget(itemId = item.id, kind = item.kind, query = item.title, label = item.title)
+                },
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .statusBarsPadding()
+                    .padding(8.dp)
+                    .clip(CircleShape)
+                    .background(Color.Black.copy(alpha = 0.35f))
+            ) {
+                Icon(androidx.compose.material.icons.Icons.Outlined.Edit, "Corregir la identificación", tint = Color.White)
+            }
+        }
         SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))
+    }
+
+    identify?.let { t ->
+        IdentifySheet(t, onDismiss = { identify = null }, onDone = { identify = null; vm.load() })
     }
 }
 

@@ -127,6 +127,9 @@ fun ChannelsScreen(navController: NavHostController, vm: ChannelsViewModel = hil
     var leaveFor by remember { mutableStateOf<ChannelDto?>(null) }
     var scanFor by remember { mutableStateOf<ChannelDto?>(null) }
     var shareActionsFor by remember { mutableStateOf<SharedCollectionDto?>(null) }
+    val importShare = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.OpenDocument()
+    ) { uri -> uri?.let(vm::importShare) }
     var deleteShareFor by remember { mutableStateOf<SharedCollectionDto?>(null) }
 
     LaunchedEffect(state.snackbar) {
@@ -213,6 +216,12 @@ fun ChannelsScreen(navController: NavHostController, vm: ChannelsViewModel = hil
                 )
                 state.tab == ChannelsTab.SHARED -> SharedBody(
                     shares = state.shares,
+                    onOpen = { share ->
+                        share.channelId?.let { ch ->
+                            navController.navigate(Routes.files(ch, share.name ?: "", "/", share.collectionId ?: share.id))
+                        }
+                    },
+                    onImport = { importShare.launch(arrayOf("*/*")) },
                     onMore = { shareActionsFor = it }
                 )
                 state.channels.isEmpty() -> EmptyState(
@@ -335,12 +344,13 @@ fun ChannelsScreen(navController: NavHostController, vm: ChannelsViewModel = hil
                 modifier = Modifier.clickable { vm.toggleHidden(channel); actionsFor = null }
             )
             ListItem(
-                headlineContent = { Text("Mensajes recientes") },
+                headlineContent = { Text("Chat") },
+                supportingContent = { Text("Mensajes y multimedia del canal en Telegram") },
                 leadingContent = { Icon(Icons.Outlined.Message, null) },
                 modifier = Modifier.clickable {
                     actionsFor = null
                     navController.navigate(
-                        Routes.messages(channel.id.toString(), channel.name ?: "")
+                        Routes.chat(channel.id.toString(), channel.name ?: "")
                     )
                 }
             )
@@ -373,6 +383,17 @@ fun ChannelsScreen(navController: NavHostController, vm: ChannelsViewModel = hil
                 modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp)
             )
             HorizontalDivider()
+            ListItem(
+                headlineContent = { Text("Explorar") },
+                supportingContent = { Text("Ver, reproducir y descargar sus ficheros") },
+                leadingContent = { Icon(Icons.Outlined.Dns, null) },
+                modifier = Modifier.clickable {
+                    shareActionsFor = null
+                    share.channelId?.let { ch ->
+                        navController.navigate(Routes.files(ch, share.name ?: "", "/", share.collectionId ?: share.id))
+                    }
+                }
+            )
             ListItem(
                 headlineContent = { Text("Descargar al servidor") },
                 supportingContent = {
@@ -655,26 +676,36 @@ private fun FolderHeader(
 @Composable
 private fun SharedBody(
     shares: List<SharedCollectionDto>,
+    onOpen: (SharedCollectionDto) -> Unit,
+    onImport: () -> Unit,
     onMore: (SharedCollectionDto) -> Unit
 ) {
-    if (shares.isEmpty()) {
-        EmptyState("Aún no has importado ninguna colección compartida.")
-        return
-    }
     LazyColumn(modifier = Modifier.fillMaxSize()) {
+        item(key = "import") {
+            androidx.compose.material3.OutlinedButton(
+                onClick = onImport,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)
+            ) {
+                Icon(Icons.Outlined.Share, null, Modifier.size(18.dp))
+                Text("Importar colección (.tfm o .json)", Modifier.padding(start = 8.dp))
+            }
+        }
+        if (shares.isEmpty()) item(key = "empty") {
+            Box(Modifier.height(320.dp)) { EmptyState("Aún no has importado ninguna colección compartida.") }
+        }
         items(shares, key = { it.id }) { share ->
-            SharedRow(share = share, onMore = { onMore(share) })
+            SharedRow(share = share, onOpen = { onOpen(share) }, onMore = { onMore(share) })
         }
         item { Spacer(Modifier.height(80.dp)) }
     }
 }
 
 @Composable
-private fun SharedRow(share: SharedCollectionDto, onMore: () -> Unit) {
+private fun SharedRow(share: SharedCollectionDto, onOpen: () -> Unit, onMore: () -> Unit) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = onMore)
+            .clickable(onClick = onOpen)
             .padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {

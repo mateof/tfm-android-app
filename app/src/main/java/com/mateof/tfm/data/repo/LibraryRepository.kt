@@ -65,6 +65,26 @@ class LibraryRepository @Inject constructor(
         apiCall { api.recent() }
     }
 
+    /** The review queue: files of one identification status (first 200). */
+    suspend fun files(status: String): List<LibraryFileDto> = withContext(Dispatchers.IO) {
+        apiCall { api.files(status = status) }
+    }
+
+    suspend fun searchProviders(q: String, kind: String?): List<com.mateof.tfm.data.model.ProviderCandidateDto> =
+        withContext(Dispatchers.IO) {
+            val imdb = q.trim().takeIf { it.matches(Regex("tt\\d{5,}")) }
+            apiCall { api.searchProviders(q = if (imdb == null) q.trim() else null, kind = kind, imdbId = imdb) }
+        }
+
+    suspend fun matchFile(channelId: Long, fileId: String, body: com.mateof.tfm.data.model.MatchFileRequest): LibraryFileDto? =
+        withContext(Dispatchers.IO) { apiCallNullable { api.matchFile(channelId, fileId, body) } }
+
+    suspend fun ignoreFile(channelId: Long, fileId: String): LibraryFileDto? =
+        withContext(Dispatchers.IO) { apiCallNullable { api.ignoreFile(channelId, fileId) } }
+
+    suspend fun identifyItem(id: String, body: com.mateof.tfm.data.model.IdentifyItemRequest): LibraryItemDetailDto? =
+        withContext(Dispatchers.IO) { apiCallNullable { api.identifyItem(id, body) } }
+
     suspend fun setItemWatched(id: String, watched: Boolean): LibraryItemDetailDto? =
         withContext(Dispatchers.IO) {
             apiCallNullable {

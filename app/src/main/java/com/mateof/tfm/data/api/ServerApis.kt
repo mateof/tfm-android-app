@@ -116,6 +116,33 @@ interface LibraryApi {
     @DELETE("api/v1/library/items/{id}/watched")
     suspend fun markItemUnwatched(@Path("id") id: String): ApiEnvelope<LibraryItemDetailDto>
 
+    @GET("api/v1/library/files")
+    suspend fun files(
+        @Query("status") status: String? = null,
+        @Query("page") page: Int = 1,
+        @Query("pageSize") pageSize: Int = 200
+    ): ApiEnvelope<List<LibraryFileDto>>
+
+    @GET("api/v1/library/providers/search")
+    suspend fun searchProviders(
+        @Query("q") q: String? = null,
+        @Query("kind") kind: String? = null,
+        @Query("imdbId") imdbId: String? = null
+    ): ApiEnvelope<List<com.mateof.tfm.data.model.ProviderCandidateDto>>
+
+    @PUT("api/v1/library/files/{channelId}/{fileId}/match")
+    suspend fun matchFile(
+        @Path("channelId") channelId: Long,
+        @Path("fileId") fileId: String,
+        @Body body: com.mateof.tfm.data.model.MatchFileRequest
+    ): ApiEnvelope<LibraryFileDto>
+
+    @POST("api/v1/library/files/{channelId}/{fileId}/ignore")
+    suspend fun ignoreFile(@Path("channelId") channelId: Long, @Path("fileId") fileId: String): ApiEnvelope<LibraryFileDto>
+
+    @PUT("api/v1/library/items/{id}/identify")
+    suspend fun identifyItem(@Path("id") id: String, @Body body: com.mateof.tfm.data.model.IdentifyItemRequest): ApiEnvelope<LibraryItemDetailDto>
+
     // The watch endpoints work for any channel file, with the library on or off.
     @GET("api/v1/library/watch/{channelId}/{fileId}")
     suspend fun watch(@Path("channelId") channelId: Long, @Path("fileId") fileId: String): ApiEnvelope<WatchStateDto>
@@ -126,4 +153,78 @@ interface LibraryApi {
         @Path("fileId") fileId: String,
         @Body body: WatchUpdateRequest
     ): ApiEnvelope<WatchStateDto>
+}
+
+/** Deletes that run in the background with progress (`files.deleteOperations`). */
+interface DeleteOperationsApi {
+    @POST("api/v1/channels/{channelId}/files/delete-operations")
+    suspend fun startChannel(
+        @Path("channelId") channelId: String,
+        @Body body: com.mateof.tfm.data.model.IdsRequest
+    ): ApiEnvelope<com.mateof.tfm.data.model.DeleteOperationStartedDto>
+
+    @POST("api/v1/local/delete-operations")
+    suspend fun startLocal(@Body body: com.mateof.tfm.data.model.LocalPathsRequest): ApiEnvelope<com.mateof.tfm.data.model.DeleteOperationStartedDto>
+
+    @GET("api/v1/delete-operations/{id}")
+    suspend fun get(@Path("id") id: String): ApiEnvelope<com.mateof.tfm.data.model.DeleteProgressEventDto>
+
+    @POST("api/v1/delete-operations/{id}/cancel")
+    suspend fun cancel(@Path("id") id: String): ApiEnvelope<kotlinx.serialization.json.JsonElement>
+}
+
+/** Server administration (`system.admin`): the web's System and Maintenance pages. */
+interface AdminApi {
+    @GET("api/v1/system/databases")
+    suspend fun databases(): ApiEnvelope<List<com.mateof.tfm.data.model.ChannelDatabaseDto>>
+
+    @GET("api/v1/system/databases/{channelId}/analysis")
+    suspend fun analyze(@Path("channelId") channelId: String): ApiEnvelope<com.mateof.tfm.data.model.PathAnalysisDto>
+
+    @POST("api/v1/system/databases/{channelId}/repair")
+    suspend fun repair(@Path("channelId") channelId: String): ApiEnvelope<Int>
+
+    @POST("api/v1/system/maintenance/cleanup-tasks")
+    suspend fun cleanupTasks(): ApiEnvelope<JsonElement>
+
+    @GET("api/v1/system/image-cache")
+    suspend fun imageCache(): ApiEnvelope<com.mateof.tfm.data.model.ImageCacheInfoDto>
+
+    @DELETE("api/v1/system/image-cache")
+    suspend fun clearImageCache(): ApiEnvelope<com.mateof.tfm.data.model.ImageCacheInfoDto>
+
+    @GET("api/v1/system/orphaned-favorites")
+    suspend fun orphanedFavorites(): ApiEnvelope<List<Long>>
+
+    @POST("api/v1/system/orphaned-favorites")
+    suspend fun removeOrphanedFavorites(): ApiEnvelope<List<Long>>
+
+    @GET("api/v1/system/ffmpeg")
+    suspend fun ffmpeg(): ApiEnvelope<com.mateof.tfm.data.model.FfmpegInfoDto>
+
+    @POST("api/v1/system/restart")
+    suspend fun restart(): ApiEnvelope<JsonElement>
+
+    @GET("api/v1/system/logs")
+    suspend fun logs(
+        @Query("level") level: String? = null,
+        @Query("search") search: String? = null,
+        @Query("page") page: Int = 1,
+        @Query("pageSize") pageSize: Int = 50
+    ): ApiEnvelope<List<com.mateof.tfm.data.model.LogEntryDto>>
+
+    @DELETE("api/v1/system/logs")
+    suspend fun deleteLogs(@Query("daysToKeep") daysToKeep: Int = 30): ApiEnvelope<JsonElement>
+
+    /** The channel index as JSON, to import it on another server. */
+    @retrofit2.http.Streaming
+    @GET("api/v1/channels/{channelId}/files/export")
+    suspend fun exportIndex(@Path("channelId") channelId: String): okhttp3.ResponseBody
+
+    @retrofit2.http.Multipart
+    @POST("api/v1/channels/{channelId}/files/import")
+    suspend fun importIndex(
+        @Path("channelId") channelId: String,
+        @retrofit2.http.Part file: okhttp3.MultipartBody.Part
+    ): ApiEnvelope<JsonElement>
 }
