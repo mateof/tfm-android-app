@@ -139,7 +139,10 @@ class VideoPlayerViewModel @Inject constructor(
             .setConstantBitrateSeekingEnabled(true)
         player = ExoPlayer.Builder(context, renderersFactory)
             .setMediaSourceFactory(
-                DefaultMediaSourceFactory(DefaultDataSource.Factory(context, httpFactory), extractorsFactory)
+                DefaultMediaSourceFactory(
+                    DefaultDataSource.Factory(context, com.mateof.tfm.playback.StitchingDataSource.Factory(httpFactory)),
+                    extractorsFactory
+                )
             )
             .build()
         player.addListener(object : Player.Listener {

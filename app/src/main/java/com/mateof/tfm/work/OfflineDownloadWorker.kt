@@ -39,6 +39,10 @@ class OfflineDownloadWorker(context: Context, params: WorkerParameters) : Corout
         else ForegroundInfo(notificationId, n)
     }
 
+    /** The total size from `Content-Range: bytes a-b/total`, when the server sent one. */
+    private fun documentSize(r: okhttp3.Response): Long? =
+        r.header("Content-Range")?.substringAfterLast('/')?.trim()?.toLongOrNull()
+
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
         val key = inputData.getString(KEY_KEY) ?: return@withContext Result.failure()
         val store = deps.offlineStore()
@@ -60,12 +64,14 @@ class OfflineDownloadWorker(context: Context, params: WorkerParameters) : Corout
                 val ext = if (url == transcoded) "mp3" else (inputData.getString(KEY_FILE_NAME)?.substringAfterLast('.', "") ?: "").ifBlank { "audio" }
                 val target = store.fileFor(key, ext)
                 val tmp = java.io.File(target.path + ".part")
-                val total = body.contentLength()
+                // A file the server is still fetching from Telegram comes in 206 pieces;
+                // Content-Range carries the real size, so ask for the rest piece by piece.
+                val total = documentSize(r) ?: body.contentLength()
                 var done = 0L
                 var last = 0L
-                body.byteStream().use { input ->
-                    tmp.outputStream().use { out ->
-                        val buf = ByteArray(64 * 1024)
+                tmp.outputStream().use { out ->
+                    val buf = ByteArray(64 * 1024)
+                    fun copy(input: java.io.InputStream) {
                         while (true) {
                             val n = input.read(buf)
                             if (n < 0) break
@@ -73,6 +79,26 @@ class OfflineDownloadWorker(context: Context, params: WorkerParameters) : Corout
                             done += n
                             val now = System.currentTimeMillis()
                             if (now - last > 700) { last = now; setForegroundAsync(foreground(title, done, total)) }
+                        }
+                    }
+                    body.byteStream().use(::copy)
+                    while (r.code == 206 && total > 0 && done < total) {
+                        val before = done
+                        val piece = runCatching { client.newCall(Request.Builder().url(url).header("Range", "bytes=$done-").build()).execute() }.getOrNull()
+                        if (piece == null) {
+                            tmp.delete()
+                            return@withContext if (runAttemptCount < 3) Result.retry() else Result.failure()
+                        }
+                        piece.use { next ->
+                            if (next.code != 206 || next.body == null) {
+                                tmp.delete()
+                                return@withContext if (runAttemptCount < 3) Result.retry() else Result.failure()
+                            }
+                            next.body!!.byteStream().use(::copy)
+                        }
+                        if (done == before) {
+                            tmp.delete()
+                            return@withContext if (runAttemptCount < 3) Result.retry() else Result.failure()
                         }
                     }
                 }
