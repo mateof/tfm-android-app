@@ -10,6 +10,7 @@ import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.extractor.DefaultExtractorsFactory
 import androidx.media3.session.MediaSession
 import androidx.media3.common.MediaItem
 import androidx.media3.session.LibraryResult
@@ -83,7 +84,11 @@ class PlaybackService : MediaLibraryService() {
 
         val player = ExoPlayer.Builder(this)
             .setMediaSourceFactory(
-                DefaultMediaSourceFactory(DefaultDataSource.Factory(this, httpFactory))
+                DefaultMediaSourceFactory(
+                    // The server sends uncached files in pieces; read them as one file.
+                    DefaultDataSource.Factory(this, StitchingDataSource.Factory(httpFactory)),
+                    DefaultExtractorsFactory().setConstantBitrateSeekingEnabled(true)
+                )
             )
             .setAudioAttributes(
                 AudioAttributes.Builder()
