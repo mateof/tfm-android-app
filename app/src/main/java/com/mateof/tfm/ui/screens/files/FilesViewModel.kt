@@ -98,6 +98,7 @@ class FilesViewModel @Inject constructor(
     private val prefs: ServerPreferences,
     private val events: EventsHubClient,
     private val deleteOps: com.mateof.tfm.data.repo.DeleteOperations,
+    private val archiveOps: com.mateof.tfm.data.repo.ArchiveOperations,
     private val offline: com.mateof.tfm.data.offline.OfflineDownloads,
     private val audioDetails: com.mateof.tfm.data.repo.AudioDetails,
     private val cueSheets: com.mateof.tfm.data.repo.CueSheets,
@@ -467,12 +468,29 @@ class FilesViewModel @Inject constructor(
 
     // --------------------------------------------------------------- actions
 
-    fun downloadToServer(ids: List<String>) {
+    /**
+     * Ask "extract when finished?" before downloading: the server can do it
+     * and the selection has archives, or folders that may hold them.
+     */
+    fun asksAutoExtract(ids: List<String>): Boolean {
+        if (!archiveOps.autoExtractSupported) return false
+        val byId = _state.value.items.associateBy { it.id }
+        return ids.any { id -> byId[id]?.let { !it.isFile || com.mateof.tfm.data.repo.ArchiveOperations.isArchiveName(it.name) } ?: false }
+    }
+
+    fun downloadToServer(ids: List<String>, autoExtract: com.mateof.tfm.ui.components.AutoExtractChoice? = null) {
         viewModelScope.launch {
             runCatching {
                 apiCall {
                     transfersApi.startDownloads(
-                        StartDownloadsRequest(channelId = channelId, fileIds = ids, sharedCollectionId = collectionId)
+                        StartDownloadsRequest(
+                            channelId = channelId,
+                            fileIds = ids,
+                            sharedCollectionId = collectionId,
+                            extractArchives = autoExtract?.extract?.takeIf { it },
+                            deleteArchivesAfterExtract = autoExtract?.deleteAfter?.takeIf { autoExtract.extract },
+                            archivePassword = autoExtract?.password?.takeIf { autoExtract.extract }
+                        )
                     )
                 }
             }.onSuccess { r ->
@@ -483,6 +501,8 @@ class FilesViewModel @Inject constructor(
     }
 
     fun downloadSelectionToServer() = downloadToServer(selectedIds())
+
+    fun selectedIdsForDownload(): List<String> = selectedIds()
 
     fun downloadToDevice(file: ApiFileDto) {
         if (downloader.download(file.downloadUrl, file.name)) {

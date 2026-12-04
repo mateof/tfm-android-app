@@ -271,12 +271,28 @@ class ChatViewModel @Inject constructor(
 
     fun clearSelection() = _state.update { it.copy(selection = emptySet()) }
 
-    fun download(ids: Collection<Long>) {
+    /** Ask "extract when finished?" first: the server can do it and some attachment is an archive. */
+    fun asksAutoExtract(ids: Collection<Long>): Boolean {
+        if (!capabilities.has(com.mateof.tfm.data.model.Feature.AUTO_EXTRACT)) return false
+        return _state.value.messages.any { it.id in ids && com.mateof.tfm.data.repo.ArchiveOperations.isArchiveName(it.fileName) }
+    }
+
+    fun download(ids: Collection<Long>, autoExtract: com.mateof.tfm.ui.components.AutoExtractChoice? = null) {
         val chatId = channelId.toLongOrNull() ?: return
         if (ids.isEmpty()) return
         viewModelScope.launch {
             runCatching {
-                apiCall { transfersApi.downloadMessages(DownloadMessagesRequest(chatId = chatId, messageIds = ids.toList())) }
+                apiCall {
+                    transfersApi.downloadMessages(
+                        DownloadMessagesRequest(
+                            chatId = chatId,
+                            messageIds = ids.toList(),
+                            extractArchives = autoExtract?.extract?.takeIf { it },
+                            deleteArchivesAfterExtract = autoExtract?.deleteAfter?.takeIf { autoExtract.extract },
+                            archivePassword = autoExtract?.password?.takeIf { autoExtract.extract }
+                        )
+                    )
+                }
             }.onSuccess {
                 _state.update { it.copy(selection = emptySet(), snackbar = "${ids.size} ficheros enviados a las descargas del servidor") }
             }.onFailure { e -> _state.update { it.copy(snackbar = e.userMessage()) } }

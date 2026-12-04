@@ -156,6 +156,30 @@ interface LibraryApi {
 }
 
 /** Deletes that run in the background with progress (`files.deleteOperations`). */
+/** Archives of the local files (`local.archives`). */
+interface ArchivesApi {
+    @GET("api/v1/local/archives/info")
+    suspend fun info(): ApiEnvelope<com.mateof.tfm.data.model.ArchiveInfoDto>
+
+    @POST("api/v1/local/archives/entries")
+    suspend fun entries(@Body body: com.mateof.tfm.data.model.ArchiveEntriesRequest): ApiEnvelope<com.mateof.tfm.data.model.ArchiveListingDto>
+
+    @POST("api/v1/local/archives/extract")
+    suspend fun extract(@Body body: com.mateof.tfm.data.model.ExtractArchiveRequest): ApiEnvelope<com.mateof.tfm.data.model.DeleteOperationStartedDto>
+
+    @POST("api/v1/local/archives/compress")
+    suspend fun compress(@Body body: com.mateof.tfm.data.model.CompressRequest): ApiEnvelope<com.mateof.tfm.data.model.DeleteOperationStartedDto>
+
+    @GET("api/v1/archive-operations")
+    suspend fun list(): ApiEnvelope<List<com.mateof.tfm.data.model.ArchiveOperationDto>>
+
+    @GET("api/v1/archive-operations/{id}")
+    suspend fun get(@Path("id") id: String): ApiEnvelope<com.mateof.tfm.data.model.ArchiveOperationDto>
+
+    @POST("api/v1/archive-operations/{id}/cancel")
+    suspend fun cancel(@Path("id") id: String): ApiEnvelope<kotlinx.serialization.json.JsonElement>
+}
+
 interface DeleteOperationsApi {
     @POST("api/v1/channels/{channelId}/files/delete-operations")
     suspend fun startChannel(

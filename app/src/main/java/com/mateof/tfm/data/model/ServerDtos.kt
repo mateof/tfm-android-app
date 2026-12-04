@@ -29,6 +29,8 @@ object Feature {
     const val DELETE_OPERATIONS = "files.deleteOperations"
     const val CUE = "files.cue"
     const val AUDIO_INFO = "files.audioInfo"
+    const val ARCHIVES = "local.archives"
+    const val AUTO_EXTRACT = "transfers.autoExtract"
 }
 
 // ---------------------------------------------------------------------------
@@ -298,6 +300,93 @@ data class DeleteProgressEventDto(
 
 @Serializable
 data class DeleteOperationStartedDto(val operationId: String? = null)
+
+// ------------------------------------------------------------------ archives
+
+/**
+ * An extraction or compression of local files (`local.archives`): the
+ * `ArchiveProgress` message of the events hub and GET /api/v1/archive-operations/{id}.
+ * Phases: queued, preparing, working, done, failed, cancelled.
+ */
+@Serializable
+data class ArchiveOperationDto(
+    val id: String? = null,
+    /** extract or compress. */
+    val kind: String? = null,
+    /** Archive (extract) or selection (compress), relative to the local root. */
+    val source: String? = null,
+    /** Folder extracted into / archive created. */
+    val destination: String? = null,
+    /** Started by "extract when the download finishes". */
+    val automatic: Boolean = false,
+    val phase: String? = null,
+    val totalFiles: Int = 0,
+    val totalBytes: Long = 0,
+    val processedFiles: Int = 0,
+    val processedBytes: Long = 0,
+    val progress: Int = 0,
+    val currentItem: String? = null,
+    val failedCount: Int = 0,
+    val archivesDeleted: Boolean = false,
+    val cancelRequested: Boolean = false,
+    val error: String? = null,
+    /** password_required, wrong_password, not_enough_space, missing_volume, unsupported, corrupt, not_found, tool_missing. */
+    val errorCode: String? = null
+) {
+    val finished: Boolean get() = phase == "done" || phase == "failed" || phase == "cancelled"
+}
+
+@Serializable
+data class ArchiveInfoDto(
+    val extractFormats: List<String> = emptyList(),
+    /** zip, tar.gz, and 7z when 7-Zip is installed. */
+    val createFormats: List<String> = listOf("zip", "tar.gz"),
+    val sevenZipAvailable: Boolean = false
+)
+
+@Serializable
+data class ArchiveEntriesRequest(val path: String, val password: String? = null, val maxEntries: Int? = null)
+
+@Serializable
+data class ArchiveEntryDto(
+    val path: String = "",
+    val isDirectory: Boolean = false,
+    val size: Long = 0,
+    val isEncrypted: Boolean = false
+)
+
+@Serializable
+data class ArchiveListingDto(
+    val format: String? = null,
+    val volumeCount: Int = 1,
+    val isEncrypted: Boolean = false,
+    val fileCount: Int = 0,
+    val folderCount: Int = 0,
+    val totalSize: Long = 0,
+    val entries: List<ArchiveEntryDto> = emptyList(),
+    val truncated: Boolean = false
+)
+
+@Serializable
+data class ExtractArchiveRequest(
+    val path: String,
+    val destination: String? = null,
+    val intoFolder: Boolean = true,
+    /** rename, skip or overwrite. */
+    val overwrite: String = "rename",
+    val password: String? = null,
+    val deleteArchive: Boolean = false
+)
+
+@Serializable
+data class CompressRequest(
+    val paths: List<String>,
+    val name: String? = null,
+    /** zip, 7z or tar.gz. */
+    val format: String = "zip",
+    /** fastest, normal or maximum. */
+    val level: String = "normal"
+)
 
 @Serializable
 data class LocalPathsRequest(val paths: List<String>)

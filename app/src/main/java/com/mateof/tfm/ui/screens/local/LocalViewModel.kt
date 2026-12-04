@@ -64,6 +64,7 @@ class LocalViewModel @Inject constructor(
     private val videoPlayers: VideoPlayers,
     private val deleteOps: com.mateof.tfm.data.repo.DeleteOperations,
     private val cueSheets: com.mateof.tfm.data.repo.CueSheets,
+    private val archiveOps: com.mateof.tfm.data.repo.ArchiveOperations,
     @ApplicationContext private val appContext: Context
 ) : ViewModel() {
 
@@ -94,7 +95,66 @@ class LocalViewModel @Inject constructor(
                 load()
             }
         }
+        viewModelScope.launch {
+            archiveOps.finished.collect { op ->
+                notify(
+                    when (op.phase) {
+                        "cancelled" -> if (op.kind == "compress") "Compresión cancelada" else "Descompresión cancelada"
+                        "failed" -> com.mateof.tfm.data.repo.ArchiveOperations.errorText(op.errorCode, op.error)
+                        else -> (if (op.kind == "compress") "Creado /${op.destination}" else "Descomprimido en /${op.destination}") +
+                            (if (op.failedCount > 0) " · ${op.failedCount} entradas con errores" else "")
+                    }
+                )
+                load()
+            }
+        }
+        archiveOps.refresh()
+        if (archiveOps.supported) {
+            viewModelScope.launch { runCatching { archiveOps.info() }.onSuccess { _archiveFormats.value = it.createFormats } }
+        }
         load()
+    }
+
+    // -------------------------------------------------------------- archives
+
+    /** Extractions and compressions, also the automatic ones after a download. */
+    val archives = archiveOps.ops
+    val archivesSupported: Boolean get() = archiveOps.supported
+
+    private val _archiveFormats = MutableStateFlow(listOf("zip", "tar.gz"))
+    /** Formats this server can create (7z only with 7-Zip). */
+    val archiveFormats = _archiveFormats.asStateFlow()
+
+    fun isArchive(file: ApiFileDto) = file.isFile && com.mateof.tfm.data.repo.ArchiveOperations.isArchiveName(file.name)
+
+    suspend fun archiveEntries(path: String, password: String?) = archiveOps.entries(path, password)
+
+    fun extract(request: com.mateof.tfm.data.model.ExtractArchiveRequest) {
+        viewModelScope.launch {
+            runCatching { archiveOps.extract(request) }.onFailure { e -> notify(e.userMessage()) }
+        }
+    }
+
+    fun compress(request: com.mateof.tfm.data.model.CompressRequest) {
+        viewModelScope.launch {
+            runCatching { archiveOps.compress(request) }
+                .onSuccess { clearSelection() }
+                .onFailure { e -> notify(e.userMessage()) }
+        }
+    }
+
+    fun cancelArchive(id: String) = archiveOps.cancel(id)
+    fun dismissArchive(id: String) = archiveOps.dismiss(id)
+
+    /** Proposed archive name: the item's (without extension), or the folder's for several. */
+    fun compressName(paths: List<String>): String {
+        val single = paths.singleOrNull()
+        if (single != null) {
+            val name = single.substringAfterLast('/')
+            val item = _state.value.items.firstOrNull { it.id == single }
+            return if (item?.isFile == true && name.contains('.')) name.substringBeforeLast('.') else name
+        }
+        return _state.value.path.substringAfterLast('/').ifBlank { "Comprimido" }
     }
 
     fun navigateTo(path: String) {

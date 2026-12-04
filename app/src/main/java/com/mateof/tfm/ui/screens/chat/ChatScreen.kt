@@ -162,6 +162,18 @@ fun ChatScreen(navController: NavHostController, vm: ChatViewModel = hiltViewMod
     val clipboard = LocalClipboardManager.current
     val listState = rememberLazyListState()
     val rows = remember(state.messages) { rows(state.messages) }
+    // Download waiting for the "extract when finished?" answer
+    var autoExtractFor by remember { mutableStateOf<List<Long>?>(null) }
+    fun downloadToServer(ids: Collection<Long>) {
+        if (vm.asksAutoExtract(ids)) autoExtractFor = ids.toList() else vm.download(ids)
+    }
+    autoExtractFor?.let { ids ->
+        com.mateof.tfm.ui.components.AutoExtractDialog(
+            title = if (ids.size == 1) state.messages.firstOrNull { it.id == ids[0] }?.fileName ?: "1 fichero" else "${ids.size} ficheros",
+            onConfirm = { choice -> vm.download(ids, choice) },
+            onDismiss = { autoExtractFor = null }
+        )
+    }
 
     LaunchedEffect(state.snackbar) { state.snackbar?.let { snackbar.showSnackbar(it); vm.snackbarShown() } }
     LaunchedEffect(Unit) {
@@ -199,7 +211,7 @@ fun ChatScreen(navController: NavHostController, vm: ChatViewModel = hiltViewMod
                         navigationIcon = { IconButton(onClick = vm::clearSelection) { Icon(Icons.Outlined.Close, "Cancelar la selección") } },
                         actions = {
                             IconButton(onClick = vm::selectAllLoaded) { Icon(Icons.Outlined.SelectAll, "Seleccionar todo") }
-                            IconButton(onClick = { vm.download(state.selection) }) { Icon(Icons.Outlined.CloudDownload, "Descargar al servidor") }
+                            IconButton(onClick = { downloadToServer(state.selection) }) { Icon(Icons.Outlined.CloudDownload, "Descargar al servidor") }
                         }
                     )
                 } else {
@@ -313,7 +325,7 @@ fun ChatScreen(navController: NavHostController, vm: ChatViewModel = hiltViewMod
                                             if (state.selection.isNotEmpty()) vm.toggleSelection(row.m) else open(row.m, state.messages)
                                         },
                                         onSelect = { vm.toggleSelection(row.m) },
-                                        onDownload = { vm.download(listOf(row.m.id)) },
+                                        onDownload = { downloadToServer(listOf(row.m.id)) },
                                         onTelegram = { uri.openUri(vm.telegramLink(row.m)) },
                                         onCopy = { row.m.text?.let { clipboard.setText(AnnotatedString(it)) } },
                                         modifier = Modifier.animateItem()

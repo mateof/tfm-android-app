@@ -119,6 +119,10 @@ fun FilesScreen(navController: NavHostController, vm: FilesViewModel = hiltViewM
     val mediaUrls = com.mateof.tfm.ui.screens.channels.rememberMediaUrls()
     val snackbarHostState = remember { SnackbarHostState() }
 
+    // Download to the server waiting for the "extract when finished?" answer
+
+    var autoExtractFor by remember { mutableStateOf<List<String>?>(null) }
+
     var actionsFor by remember { mutableStateOf<ApiFileDto?>(null) }
     var renameFor by remember { mutableStateOf<ApiFileDto?>(null) }
     var deleteFor by remember { mutableStateOf<List<String>?>(null) }
@@ -164,7 +168,10 @@ fun FilesScreen(navController: NavHostController, vm: FilesViewModel = hiltViewM
                         }
                     },
                     actions = {
-                        IconButton(onClick = { vm.downloadSelectionToServer() }) {
+                        IconButton(onClick = {
+                            val ids = vm.selectedIdsForDownload()
+                            if (vm.asksAutoExtract(ids)) autoExtractFor = ids else vm.downloadToServer(ids)
+                        }) {
                             Icon(Icons.Outlined.CloudDownload, "Descargar al servidor")
                         }
                         IconButton(onClick = { vm.downloadSelectionToDevice() }) {
@@ -485,6 +492,14 @@ fun FilesScreen(navController: NavHostController, vm: FilesViewModel = hiltViewM
     FullScreenSpinnerOverlay(visible = state.busy)
 
     // ---------------------------------------------------------- action sheet
+    autoExtractFor?.let { ids ->
+        com.mateof.tfm.ui.components.AutoExtractDialog(
+            title = if (ids.size == 1) state.items.firstOrNull { it.id == ids[0] }?.name ?: "1 elemento" else "${ids.size} elementos",
+            onConfirm = { choice -> vm.downloadToServer(ids, choice) },
+            onDismiss = { autoExtractFor = null }
+        )
+    }
+
     actionsFor?.let { file ->
         ModalBottomSheet(onDismissRequest = { actionsFor = null }) {
             Text(
@@ -520,7 +535,7 @@ fun FilesScreen(navController: NavHostController, vm: FilesViewModel = hiltViewM
                 headlineContent = { Text("Descargar al servidor") },
                 leadingContent = { Icon(Icons.Outlined.CloudDownload, null) },
                 modifier = Modifier.clickable {
-                    vm.downloadToServer(listOf(file.id)); actionsFor = null
+                    if (vm.asksAutoExtract(listOf(file.id))) autoExtractFor = listOf(file.id) else vm.downloadToServer(listOf(file.id)); actionsFor = null
                 }
             )
             if (file.isFile) {
