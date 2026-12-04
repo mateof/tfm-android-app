@@ -44,6 +44,11 @@ object TrackKeys {
 
     fun parseLocal(key: String): String? =
         if (key.startsWith("local:")) key.removePrefix("local:") else null
+
+    /** A track of a cue sheet: the sheet's own key and the track number. */
+    fun cue(cueKey: String, number: Int) = "cue:$cueKey#$number"
+
+    fun isCue(key: String?) = key?.startsWith("cue:") == true
 }
 
 /**

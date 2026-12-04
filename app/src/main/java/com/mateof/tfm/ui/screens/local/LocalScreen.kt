@@ -117,6 +117,8 @@ fun LocalScreen(navController: NavHostController, vm: LocalViewModel = hiltViewM
     }
 
     val nowPlaying by vm.nowPlaying.collectAsStateWithLifecycle()
+    val cueUi by vm.cue.state.collectAsStateWithLifecycle()
+    cueUi?.let { com.mateof.tfm.ui.components.CueSheetSheet(vm.cue, it) }
     val mediaUrls = com.mateof.tfm.ui.screens.channels.rememberMediaUrls()
 
     Scaffold(
@@ -201,6 +203,7 @@ fun LocalScreen(navController: NavHostController, vm: LocalViewModel = hiltViewM
                         FileRow(
                             file = file,
                             subtitle = if (file.isFile) {
+                                (if (vm.cueSupported && com.mateof.tfm.data.repo.CueSheets.isCue(file)) "Álbum CUE  ·  " else "") +
                                 (file.sizeText ?: Format.bytes(file.size)) +
                                     (file.type?.let { "  ·  $it" } ?: "")
                             } else "Carpeta",
@@ -210,6 +213,7 @@ fun LocalScreen(navController: NavHostController, vm: LocalViewModel = hiltViewM
                             onClick = {
                                 when {
                                     state.selection.isNotEmpty() -> vm.toggleSelection(file)
+                                    vm.cueSupported && com.mateof.tfm.data.repo.CueSheets.isCue(file) -> vm.cue.open(file.id, file.name)
                                     !file.isFile -> vm.navigateTo(file.id)
                                     else -> when (val action = vm.play(file)) {
                                         is PlayAction.OpenVideo -> navController.navigate(
