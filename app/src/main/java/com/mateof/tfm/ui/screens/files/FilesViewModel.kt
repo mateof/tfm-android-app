@@ -97,6 +97,8 @@ class FilesViewModel @Inject constructor(
     private val videoPlayers: VideoPlayers,
     private val prefs: ServerPreferences,
     private val events: EventsHubClient,
+    private val deleteOps: com.mateof.tfm.data.repo.DeleteOperations,
+    private val offline: com.mateof.tfm.data.offline.OfflineDownloads,
     @ApplicationContext private val appContext: Context
 ) : ViewModel() {
 
@@ -104,6 +106,9 @@ class FilesViewModel @Inject constructor(
 
     private val channelId: String = savedState.get<String>("channelId") ?: ""
     private val channelName: String = savedState.get<String>("name") ?: ""
+
+    /** Set when browsing an imported shared collection: read-only, downloads go with it. */
+    val collectionId: String? = savedState.get<String>("collection")?.takeIf { it.isNotBlank() }
     private var currentPath: String = savedState.get<String>("path") ?: "/"
 
     private val _state = MutableStateFlow(
@@ -118,6 +123,20 @@ class FilesViewModel @Inject constructor(
     private var scanJob: Job? = null
 
     init {
+        viewModelScope.launch {
+            deleteOps.finished.collect { op ->
+                if (!(op.kind == "channel" && op.channelId == channelId)) return@collect
+                notify(
+                    when (op.phase) {
+                        "cancelled" -> "Borrado cancelado · ${op.processedFiles} ficheros eliminados"
+                        "failed" -> "El borrado falló" + (op.error?.let { ": $it" } ?: "")
+                        else -> "${op.processedFiles} ficheros y ${op.processedFolders} carpetas eliminados" +
+                            (if (op.failedCount > 0) " · ${op.failedCount} fallidos" else "")
+                    }
+                )
+                load()
+            }
+        }
         load()
         viewModelScope.launch {
             prefs.scanOptions.collect { options ->
@@ -157,8 +176,42 @@ class FilesViewModel @Inject constructor(
         }
         // A scan may already be running (started from the web or another
         // screen); pick it up so the banner and the auto-reload work.
-        watchScan(announceStart = false)
+        if (collectionId == null) watchScan(announceStart = false)
     }
+
+    fun shareFileName(): String {
+        val folder = currentPath.trim('/').substringAfterLast('/').ifBlank { channelName.ifBlank { channelId } }
+        return "$folder.json"
+    }
+
+    /** Saves a share of the current folder to [uri]; it can be imported on another server. */
+    fun exportShare(uri: Uri) {
+        viewModelScope.launch {
+            _state.value = _state.value.copy(busy = true)
+            runCatching {
+                val folderId = _state.value.contents?.currentFolderId?.takeIf { currentPath != "/" }
+                val name = currentPath.trim('/').substringAfterLast('/').ifBlank { channelName }
+                val share = apiCall { sharesApi.export(channelId, folderId, name) }
+                kotlinx.coroutines.withContext(Dispatchers.IO) {
+                    appContext.contentResolver.openOutputStream(uri)?.use { it.write(share.toString().toByteArray()) }
+                        ?: throw java.io.IOException("No se pudo escribir el fichero")
+                }
+            }.onSuccess {
+                _state.value = _state.value.copy(busy = false, snackbar = "Colección exportada. Impórtala en otro servidor desde Compartidos")
+            }.onFailure { e -> _state.value = _state.value.copy(busy = false, snackbar = e.userMessage()) }
+        }
+    }
+
+    val offlineTracks = offline.store.tracks
+
+    fun saveOffline(files: List<ApiFileDto>) {
+        val tracks = files.filter { it.isFile && it.category.equals("audio", true) }
+            .mapNotNull { mediaUrls.channelTrack(it, channelId, channelName) }
+        val n = offline.save(tracks)
+        notify(if (n == 0) "Ya está guardado en el móvil" else "$n pistas guardándose en el móvil")
+    }
+
+    fun saveFolderOffline() = saveOffline(_state.value.items)
 
     fun toggleGrid() {
         viewModelScope.launch { prefs.saveFilesGrid(!_state.value.grid) }
@@ -212,7 +265,8 @@ class FilesViewModel @Inject constructor(
                             q = s.search,
                             path = currentPath,
                             filter = s.filter.takeIf { it != "all" },
-                            page = page
+                            page = page,
+                            collectionId = collectionId
                         )
                     }
                     Triple(null as FolderContentsDto?, paged.items, paged.page?.hasNext == true)
@@ -224,7 +278,8 @@ class FilesViewModel @Inject constructor(
                             filter = s.filter.takeIf { it != "all" },
                             sortBy = s.sortBy,
                             sortDescending = s.sortDescending,
-                            page = page
+                            page = page,
+                            collectionId = collectionId
                         )
                     }
                     Triple(paged.items, paged.items.items, paged.page?.hasNext == true)
@@ -406,7 +461,7 @@ class FilesViewModel @Inject constructor(
             runCatching {
                 apiCall {
                     transfersApi.startDownloads(
-                        StartDownloadsRequest(channelId = channelId, fileIds = ids)
+                        StartDownloadsRequest(channelId = channelId, fileIds = ids, sharedCollectionId = collectionId)
                     )
                 }
             }.onSuccess { r ->
@@ -451,9 +506,22 @@ class FilesViewModel @Inject constructor(
         clearSelection()
     }
 
+    /** Background deletes of this place, shown as progress cards. */
+    val deletes = deleteOps.ops
+
+    fun cancelDelete(id: String) = deleteOps.cancel(id)
+    fun dismissDelete(id: String) = deleteOps.dismiss(id)
+
     fun delete(ids: List<String>) {
         viewModelScope.launch {
             _state.value = _state.value.copy(busy = true)
+            // Server 4.x deletes in the background (and frees the Telegram messages).
+            val opId = runCatching { deleteOps.startChannel(channelId, ids) }.getOrNull()
+            if (opId != null) {
+                _state.value = _state.value.copy(busy = false)
+                clearSelection()
+                return@launch
+            }
             runCatching { apiCall { filesApi.delete(channelId, IdsRequest(ids)) } }
                 .onSuccess { r ->
                     _state.value = _state.value.copy(busy = false)
@@ -507,23 +575,11 @@ class FilesViewModel @Inject constructor(
         }
     }
 
+    /** Each file goes as a background upload with its own notification; it survives closing the app. */
     fun uploadFromDevice(uris: List<Uri>) {
         if (uris.isEmpty()) return
-        notify("Subiendo ${uris.size} fichero(s) al canal…")
-        uris.forEach { uri ->
-            uploadScope.launch {
-                runCatching {
-                    val picked = Uploads.describe(appContext, uri)
-                    val part = Uploads.filePart(appContext, picked)
-                    val pathBody = currentPath.toRequestBody("text/plain".toMediaType())
-                    apiCallNullable { filesApi.upload(channelId, part, pathBody) }
-                }.onSuccess {
-                    notify("Subida al servidor completada; enviando a Telegram (ver Transfers)")
-                }.onFailure { e ->
-                    notify("Error subiendo: ${e.userMessage()}")
-                }
-            }
-        }
+        com.mateof.tfm.work.UploadWorker.enqueue(appContext, uris, com.mateof.tfm.work.UploadTarget(channelId, currentPath, channelName.ifBlank { "Canal" }))
+        notify("${uris.size} fichero(s) en cola de subida; sigue el progreso en las notificaciones")
     }
 
     // ------------------------------------------------------------------ strm
@@ -595,6 +651,12 @@ class FilesViewModel @Inject constructor(
                 }
             }
             "photo" -> {
+                // Every photo of the folder, so the viewer can swipe between them.
+                com.mateof.tfm.ui.screens.image.ImageGallery.set(
+                    _state.value.items.filter { it.isFile && it.category.equals("photo", true) }.mapNotNull { p ->
+                        mediaUrls.withKey(p.streamUrl ?: p.downloadUrl)?.let { com.mateof.tfm.ui.screens.image.ImageGallery.Photo(it, p.name) }
+                    }
+                )
                 val url = mediaUrls.withKey(file.streamUrl ?: file.downloadUrl)
                 if (url != null) PlayAction.OpenImage(url, file.name) else PlayAction.None
             }

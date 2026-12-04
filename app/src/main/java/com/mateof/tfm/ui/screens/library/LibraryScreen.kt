@@ -29,6 +29,7 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.outlined.Movie
+import androidx.compose.material.icons.outlined.FactCheck
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Tv
@@ -190,6 +191,9 @@ fun LibraryScreen(navController: NavHostController, vm: LibraryViewModel = hiltV
             ) {
                 IconButton(onClick = { searching = !searching; if (!searching) vm.setSearch("") }) {
                     Icon(Icons.Outlined.Search, "Buscar en la biblioteca")
+                }
+                IconButton(onClick = { navController.navigate(Routes.LIBRARY_REVIEW) }) {
+                    Icon(Icons.Outlined.FactCheck, "Revisar la biblioteca")
                 }
                 IconButton(onClick = { navController.navigate(Routes.SETTINGS) }) {
                     Icon(Icons.Outlined.Settings, "Ajustes")

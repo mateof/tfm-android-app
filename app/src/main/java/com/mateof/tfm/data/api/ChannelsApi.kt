@@ -113,6 +113,19 @@ interface ChannelsApi {
         @Query("limit") limit: Int = 50
     ): ApiEnvelope<MessagesPageDto>
 
+    /** History before/after/around a message; no anchor = the newest messages. */
+    @GET("api/v1/channels/{id}/messages/window")
+    suspend fun messagesWindow(
+        @Path("id") id: String,
+        @Query("before") before: Long? = null,
+        @Query("after") after: Long? = null,
+        @Query("around") around: Long? = null,
+        @Query("limit") limit: Int = 50
+    ): ApiEnvelope<com.mateof.tfm.data.model.ChatWindowDto>
+
+    @GET("api/v1/channels/{id}/messages/counts")
+    suspend fun messageCounts(@Path("id") id: String): ApiEnvelope<com.mateof.tfm.data.model.MessageCountsDto>
+
     @GET("api/v1/channels/{id}/messages")
     suspend fun messages(
         @Path("id") id: String,
@@ -142,7 +155,9 @@ interface FilesApi {
         @Query("sortBy") sortBy: String? = null,
         @Query("sortDescending") sortDescending: Boolean = false,
         @Query("page") page: Int = 1,
-        @Query("pageSize") pageSize: Int = 100
+        @Query("pageSize") pageSize: Int = 100,
+        // Reads an imported shared collection instead of the channel's own index.
+        @Query("collectionId") collectionId: String? = null
     ): ApiEnvelope<FolderContentsDto>
 
     @GET("api/v1/channels/{channelId}/files/search")
@@ -152,7 +167,8 @@ interface FilesApi {
         @Query("path") path: String? = null,
         @Query("filter") filter: String? = null,
         @Query("page") page: Int = 1,
-        @Query("pageSize") pageSize: Int = 100
+        @Query("pageSize") pageSize: Int = 100,
+        @Query("collectionId") collectionId: String? = null
     ): ApiEnvelope<List<ApiFileDto>>
 
     @GET("api/v1/channels/{channelId}/files/{fileId}")

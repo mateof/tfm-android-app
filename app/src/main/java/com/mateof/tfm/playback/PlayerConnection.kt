@@ -103,7 +103,8 @@ object TrackExtras {
  */
 @Singleton
 class PlayerConnection @Inject constructor(
-    @ApplicationContext private val context: Context
+    @ApplicationContext private val context: Context,
+    private val offline: com.mateof.tfm.data.offline.OfflineStore
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
@@ -202,26 +203,31 @@ class PlayerConnection @Inject constructor(
         _sleepAt.value = null
     }
 
-    private fun QueueTrack.toMediaItem(): MediaItem {
-        val extras = Bundle().apply {
-            channelId?.let { putString(TrackExtras.CHANNEL_ID, it) }
-            fileId?.let { putString(TrackExtras.FILE_ID, it) }
-            localPath?.let { putString(TrackExtras.LOCAL_PATH, it) }
-            channelName?.let { putString(TrackExtras.CHANNEL_NAME, it) }
-            putString(TrackExtras.FILE_NAME, fileName ?: title)
-            sizeBytes?.let { putLong(TrackExtras.SIZE, it) }
-        }
-        return MediaItem.Builder()
-            .setUri(url)
-            .setMediaId(mediaId)
-            .setMediaMetadata(
-                MediaMetadata.Builder()
-                    .setTitle(title)
-                    .setArtist(artist)
-                    .setArtworkUri(artworkUrl?.let { Uri.parse(it) })
-                    .setExtras(extras)
-                    .build()
-            )
-            .build()
+    private fun QueueTrack.toMediaItem(): MediaItem = asMediaItem(offline)
+}
+
+/** The media item of a queue entry; a track saved on the phone plays from there, connection or not. */
+fun QueueTrack.asMediaItem(offline: com.mateof.tfm.data.offline.OfflineStore? = null): MediaItem {
+    val extras = Bundle().apply {
+        channelId?.let { putString(TrackExtras.CHANNEL_ID, it) }
+        fileId?.let { putString(TrackExtras.FILE_ID, it) }
+        localPath?.let { putString(TrackExtras.LOCAL_PATH, it) }
+        channelName?.let { putString(TrackExtras.CHANNEL_NAME, it) }
+        putString(TrackExtras.FILE_NAME, fileName ?: title)
+        sizeBytes?.let { putLong(TrackExtras.SIZE, it) }
     }
+    return MediaItem.Builder()
+        .setUri(offline?.localUri(mediaId) ?: url)
+        .setMediaId(mediaId)
+        .setMediaMetadata(
+            MediaMetadata.Builder()
+                .setTitle(title)
+                .setArtist(artist)
+                .setArtworkUri(artworkUrl?.let { Uri.parse(it) })
+                .setIsBrowsable(false)
+                .setIsPlayable(true)
+                .setExtras(extras)
+                .build()
+        )
+        .build()
 }

@@ -1,5 +1,8 @@
 package com.mateof.tfm.ui.screens.files
 
+import androidx.compose.material.icons.outlined.OfflinePin
+import androidx.compose.material.icons.outlined.Share
+import androidx.compose.material.icons.automirrored.outlined.Chat
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -126,6 +129,10 @@ fun FilesScreen(navController: NavHostController, vm: FilesViewModel = hiltViewM
     var showStrm by rememberSaveable { mutableStateOf(false) }
     var showScanOptions by rememberSaveable { mutableStateOf(false) }
 
+    val saveShare = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/json")
+    ) { uri -> uri?.let(vm::exportShare) }
+
     val pickFiles = rememberLauncherForActivityResult(
         ActivityResultContracts.GetMultipleContents()
     ) { uris -> vm.uploadFromDevice(uris) }
@@ -227,6 +234,11 @@ fun FilesScreen(navController: NavHostController, vm: FilesViewModel = hiltViewM
                                 if (state.grid) "Ver como lista" else "Ver como cuadrícula"
                             )
                         }
+                        if (vm.collectionId == null) {
+                            IconButton(onClick = {
+                                navController.navigate(Routes.chat(state.channelId, state.channelName))
+                            }) { Icon(Icons.AutoMirrored.Outlined.Chat, "Chat del canal") }
+                        }
                         IconButton(onClick = { showSearch = !showSearch }) {
                             Icon(Icons.Outlined.Search, "Buscar")
                         }
@@ -240,10 +252,10 @@ fun FilesScreen(navController: NavHostController, vm: FilesViewModel = hiltViewM
                             descending = state.sortDescending,
                             onPick = { by, desc -> vm.setSort(by, desc) }
                         )
-                        IconButton(onClick = { showCreateFolder = true }) {
+                        if (vm.collectionId == null) IconButton(onClick = { showCreateFolder = true }) {
                             Icon(Icons.Outlined.CreateNewFolder, "Nueva carpeta")
                         }
-                        IconButton(onClick = { showOverflow = true }) {
+                        if (vm.collectionId == null) IconButton(onClick = { showOverflow = true }) {
                             Icon(Icons.Filled.MoreVert, "Más opciones")
                         }
                         DropdownMenu(
@@ -260,6 +272,19 @@ fun FilesScreen(navController: NavHostController, vm: FilesViewModel = hiltViewM
                                 }
                             )
                             DropdownMenuItem(
+                                text = { Text("Guardar los audios sin conexión") },
+                                leadingIcon = { Icon(Icons.Outlined.OfflinePin, null) },
+                                onClick = { showOverflow = false; vm.saveFolderOffline() }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Compartir carpeta como colección…") },
+                                leadingIcon = { Icon(Icons.Outlined.Share, null) },
+                                onClick = {
+                                    showOverflow = false
+                                    saveShare.launch(vm.shareFileName())
+                                }
+                            )
+                            DropdownMenuItem(
                                 text = { Text("Exportar .strm de esta carpeta") },
                                 leadingIcon = { Icon(Icons.Outlined.MovieCreation, null) },
                                 onClick = {
@@ -273,7 +298,7 @@ fun FilesScreen(navController: NavHostController, vm: FilesViewModel = hiltViewM
             }
         },
         floatingActionButton = {
-            FloatingActionButton(onClick = { pickFiles.launch("*/*") }) {
+            if (vm.collectionId == null) FloatingActionButton(onClick = { pickFiles.launch("*/*") }) {
                 Icon(Icons.Outlined.UploadFile, "Subir fichero")
             }
         }
@@ -338,6 +363,10 @@ fun FilesScreen(navController: NavHostController, vm: FilesViewModel = hiltViewM
                 }
             }
 
+            val deletes by vm.deletes.collectAsStateWithLifecycle()
+            deletes.values.filter { it.kind == "channel" && it.channelId == state.channelId }.forEach { op ->
+                com.mateof.tfm.ui.components.DeleteProgressCard(op, onCancel = { vm.cancelDelete(op.id!!) }, onDismiss = { vm.dismissDelete(op.id!!) })
+            }
             androidx.compose.animation.AnimatedVisibility(visible = state.scanning) {
                 ScanProgressCard(progress = state.scanProgress, onCancel = vm::cancelScan)
             }
@@ -468,6 +497,12 @@ fun FilesScreen(navController: NavHostController, vm: FilesViewModel = hiltViewM
                     modifier = Modifier.clickable { vm.play(file); actionsFor = null }
                 )
                 ListItem(
+                    headlineContent = { Text("Guardar sin conexión") },
+                    supportingContent = { Text("Para escucharla en el móvil sin red") },
+                    leadingContent = { Icon(Icons.Outlined.OfflinePin, null) },
+                    modifier = Modifier.clickable { vm.saveOffline(listOf(file)); actionsFor = null }
+                )
+                ListItem(
                     headlineContent = { Text("Añadir a playlist") },
                     leadingContent = { Icon(Icons.Outlined.PlaylistAdd, null) },
                     modifier = Modifier.clickable {
@@ -499,6 +534,18 @@ fun FilesScreen(navController: NavHostController, vm: FilesViewModel = hiltViewM
                     }
                 )
             }
+            (file.firstMessageId ?: file.messageId)?.let { mid ->
+                ListItem(
+                    headlineContent = { Text("Ir al mensaje") },
+                    supportingContent = { Text("Abre el chat del canal en el mensaje que lo subió") },
+                    leadingContent = { Icon(Icons.AutoMirrored.Outlined.Chat, null) },
+                    modifier = Modifier.clickable {
+                        actionsFor = null
+                        navController.navigate(Routes.chat(state.channelId, state.channelName, mid))
+                    }
+                )
+            }
+            if (vm.collectionId == null) {
             ListItem(
                 headlineContent = { Text("Renombrar") },
                 leadingContent = { Icon(Icons.Outlined.Edit, null) },
@@ -527,6 +574,7 @@ fun FilesScreen(navController: NavHostController, vm: FilesViewModel = hiltViewM
                     deleteFor = listOf(file.id); actionsFor = null
                 }
             )
+            }
             Spacer(Modifier.height(24.dp))
         }
     }

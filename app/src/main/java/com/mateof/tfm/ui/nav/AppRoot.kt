@@ -18,6 +18,7 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.material.icons.Icons
@@ -68,7 +69,7 @@ import com.mateof.tfm.ui.screens.library.LibraryItemScreen
 import com.mateof.tfm.ui.screens.library.LibraryScreen
 import com.mateof.tfm.ui.screens.local.LocalScreen
 import com.mateof.tfm.ui.screens.login.LoginScreen
-import com.mateof.tfm.ui.screens.messages.MessagesScreen
+import com.mateof.tfm.ui.screens.chat.ChatScreen
 import com.mateof.tfm.ui.screens.music.MusicScreen
 import com.mateof.tfm.ui.screens.player.PlayerScreen
 import com.mateof.tfm.ui.screens.playlists.PlaylistDetailScreen
@@ -90,12 +91,16 @@ object Routes {
     const val SETTINGS = "settings"
     const val PLAYER = "player"
     const val SEARCH = "search"
+    const val LIBRARY_REVIEW = "library/review"
+    const val SYSTEM = "system"
+    const val SHARE = "share"
 
-    fun files(channelId: String, name: String, path: String = "/") =
-        "files/$channelId?name=${Uri.encode(name)}&path=${Uri.encode(path)}"
+    fun files(channelId: String, name: String, path: String = "/", collectionId: String? = null) =
+        "files/$channelId?name=${Uri.encode(name)}&path=${Uri.encode(path)}&collection=${Uri.encode(collectionId ?: "")}"
 
-    fun messages(channelId: String, name: String) =
-        "messages/$channelId?name=${Uri.encode(name)}"
+    /** The chat of a channel, optionally opened at [messageId]. */
+    fun chat(channelId: String, name: String, messageId: Long? = null) =
+        "chat/$channelId?name=${Uri.encode(name)}&message=${messageId ?: ""}"
 
     fun playlist(id: String) = "playlist/$id"
 
@@ -164,6 +169,8 @@ fun AppRoot(vm: AppRootViewModel = hiltViewModel()) {
     val loggedIn by vm.telegramLoggedIn.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
 
+    // Tablets and unfolded foldables get a side rail instead of the bottom bar.
+    val wide = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp >= 600
     val backStack by navController.currentBackStackEntryAsState()
     val currentRoute = backStack?.destination?.route
     val isTopLevel = currentRoute in TAB_ROUTES
@@ -177,6 +184,20 @@ fun AppRoot(vm: AppRootViewModel = hiltViewModel()) {
         !currentRoute.startsWith("image")
 
     LaunchedEffect(Unit) { vm.onAppVisible() }
+    // Shared files and shortcuts wait until the app is past the gate/setup.
+    val shared by IntentRouter.shared.collectAsStateWithLifecycle()
+    val externalRoute by IntentRouter.route.collectAsStateWithLifecycle()
+    val pastSetup = currentRoute != null && currentRoute != Routes.GATE && currentRoute != Routes.SETUP && currentRoute != Routes.LOGIN
+    LaunchedEffect(shared, externalRoute, pastSetup) {
+        if (!pastSetup) return@LaunchedEffect
+        if (shared.isNotEmpty()) navController.navigate(Routes.SHARE) { launchSingleTop = true }
+        else IntentRouter.consumeRoute()?.let { r ->
+            navController.navigate(r) {
+                popUpTo(navController.graph.findStartDestination().id) { saveState = true }
+                launchSingleTop = true
+            }
+        }
+    }
     LaunchedEffect(Unit) {
         vm.notifications.collect { n ->
             val text = listOfNotNull(n.title?.takeIf { it.isNotBlank() }, n.message).joinToString(": ")
@@ -221,7 +242,7 @@ fun AppRoot(vm: AppRootViewModel = hiltViewModel()) {
                     }
                 }
                 AnimatedVisibility(
-                    visible = isTopLevel,
+                    visible = isTopLevel && !wide,
                     enter = expandVertically() + fadeIn(),
                     exit = shrinkVertically() + fadeOut()
                 ) {
@@ -267,11 +288,38 @@ fun AppRoot(vm: AppRootViewModel = hiltViewModel()) {
             }
         }
     ) { padding ->
+        androidx.compose.foundation.layout.Row(Modifier.padding(padding).consumeWindowInsets(padding)) {
+        AnimatedVisibility(visible = wide && isTopLevel) {
+            androidx.compose.material3.NavigationRail(
+                containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                header = { androidx.compose.foundation.layout.Spacer(Modifier.padding(top = 8.dp)) }
+            ) {
+                TABS.forEach { tab ->
+                    val selected = currentRoute == tab.route
+                    val active = summary?.isWorking == true && tab.route == Routes.TRANSFERS
+                    androidx.compose.material3.NavigationRailItem(
+                        selected = selected,
+                        onClick = {
+                            navController.navigate(tab.route) {
+                                popUpTo(navController.graph.findStartDestination().id) { saveState = true }
+                                launchSingleTop = true
+                                restoreState = true
+                            }
+                        },
+                        icon = {
+                            BadgedBox(badge = {
+                                if (active) Badge { Text(((summary?.activeDownloads ?: 0) + (summary?.activeUploads ?: 0)).toString()) }
+                            }) { Icon(if (selected) tab.selectedIcon else tab.icon, contentDescription = tab.label) }
+                        },
+                        label = { Text(tab.label) }
+                    )
+                }
+            }
+        }
         NavHost(
             navController = navController,
             startDestination = Routes.GATE,
-            // Consumed so the screens' own top bars don't add the status bar a second time.
-            modifier = Modifier.padding(padding).consumeWindowInsets(padding),
+            modifier = Modifier.weight(1f),
             enterTransition = { enter() },
             exitTransition = { exit() },
             popEnterTransition = { popEnter() },
@@ -288,14 +336,18 @@ fun AppRoot(vm: AppRootViewModel = hiltViewModel()) {
             composable(Routes.SETTINGS) { SettingsScreen(navController) }
             composable(Routes.PLAYER) { PlayerScreen(navController) }
             composable(Routes.SEARCH) { SearchScreen(navController) }
-            composable("files/{channelId}?name={name}&path={path}") { FilesScreen(navController) }
-            composable("messages/{channelId}?name={name}") { MessagesScreen(navController) }
+            composable("files/{channelId}?name={name}&path={path}&collection={collection}") { FilesScreen(navController) }
+            composable("chat/{channelId}?name={name}&message={message}") { ChatScreen(navController) }
             composable("playlist/{id}") { PlaylistDetailScreen(navController) }
+            composable(Routes.SHARE) { com.mateof.tfm.ui.screens.share.ShareTargetScreen(navController) }
+            composable(Routes.SYSTEM) { com.mateof.tfm.ui.screens.system.SystemScreen(navController) }
+            composable(Routes.LIBRARY_REVIEW) { com.mateof.tfm.ui.screens.library.LibraryReviewScreen(navController) }
             composable("library/item/{id}") { LibraryItemScreen(navController) }
             composable("video?url={url}&title={title}&channelId={channelId}&fileId={fileId}") {
                 VideoPlayerScreen(navController)
             }
             composable("image?url={url}&title={title}") { ImageViewerScreen(navController) }
+        }
         }
     }
 }

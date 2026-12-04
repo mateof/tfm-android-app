@@ -68,6 +68,25 @@ class EventsHubClient @Inject constructor(
     private val _playerData = MutableSharedFlow<PlayerDataChangedEventDto>(extraBufferCapacity = 32)
     val playerData: SharedFlow<PlayerDataChangedEventDto> = _playerData.asSharedFlow()
 
+    private val _imports = MutableSharedFlow<com.mateof.tfm.data.model.ImportProgressEventDto>(extraBufferCapacity = 32)
+    val imports: SharedFlow<com.mateof.tfm.data.model.ImportProgressEventDto> = _imports.asSharedFlow()
+
+    private val _deletes = MutableSharedFlow<com.mateof.tfm.data.model.DeleteProgressEventDto>(extraBufferCapacity = 64)
+    val deletes: SharedFlow<com.mateof.tfm.data.model.DeleteProgressEventDto> = _deletes.asSharedFlow()
+
+    private val _metrics = MutableSharedFlow<com.mateof.tfm.data.model.SystemMetricsDto>(extraBufferCapacity = 4)
+    val metrics: SharedFlow<com.mateof.tfm.data.model.SystemMetricsDto> = _metrics.asSharedFlow()
+    private var metricsWanted = false
+
+    /** Live CPU/memory/disk every 2 s; the server only samples while someone listens. */
+    fun subscribeMetrics(on: Boolean) {
+        metricsWanted = on
+        val h = hub ?: return
+        if (h.connectionState == HubConnectionState.CONNECTED) {
+            runCatching { h.send(if (on) "SubscribeMetrics" else "UnsubscribeMetrics") }
+        }
+    }
+
     val isConnected: Boolean get() = _state.value == HubState.CONNECTED
 
     fun connect() {
@@ -157,11 +176,27 @@ class EventsHubClient @Inject constructor(
             { e: PlayerDataChangedEventDto -> _playerData.tryEmit(e) },
             PlayerDataChangedEventDto::class.java
         )
+        connection.on(
+            "ImportProgress",
+            { e: com.mateof.tfm.data.model.ImportProgressEventDto -> _imports.tryEmit(e) },
+            com.mateof.tfm.data.model.ImportProgressEventDto::class.java
+        )
+        connection.on(
+            "DeleteProgress",
+            { e: com.mateof.tfm.data.model.DeleteProgressEventDto -> _deletes.tryEmit(e) },
+            com.mateof.tfm.data.model.DeleteProgressEventDto::class.java
+        )
+        connection.on(
+            "Metrics",
+            { m: com.mateof.tfm.data.model.SystemMetricsDto -> _metrics.tryEmit(m) },
+            com.mateof.tfm.data.model.SystemMetricsDto::class.java
+        )
         connection.onClosed { _state.value = HubState.DISCONNECTED }
 
         connection.start().await()
         hub = connection
         _state.value = HubState.CONNECTED
+        if (metricsWanted) runCatching { connection.send("SubscribeMetrics") }
     }
 
     private fun teardown() {

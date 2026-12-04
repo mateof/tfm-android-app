@@ -1,4 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">TFM</string>
+    <string name="shortcut_search">Buscar</string>
+    <string name="shortcut_music">Música</string>
+    <string name="shortcut_library">Biblioteca</string>
+    <string name="shortcut_transfers">Transferencias</string>
+    <string name="widget_description">Lo que suena ahora, con controles</string>
 </resources>

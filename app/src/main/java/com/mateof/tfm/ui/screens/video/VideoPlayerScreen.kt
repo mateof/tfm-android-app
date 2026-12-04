@@ -1,5 +1,9 @@
 package com.mateof.tfm.ui.screens.video
 
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.material.icons.outlined.Cast
+import androidx.compose.material.icons.outlined.Subtitles
+import androidx.compose.material.icons.outlined.PictureInPictureAlt
 import android.app.Activity
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
@@ -207,6 +211,40 @@ class VideoPlayerViewModel @Inject constructor(
         viewModelScope.launch { watch.save(channelId, fileId, position, duration, completed) }
     }
 
+    /** Adds a subtitle file picked on the phone, keeping the position. */
+    fun addSubtitles(uri: android.net.Uri, name: String) {
+        val mime = when (name.substringAfterLast('.', "").lowercase()) {
+            "vtt" -> androidx.media3.common.MimeTypes.TEXT_VTT
+            "ass", "ssa" -> androidx.media3.common.MimeTypes.TEXT_SSA
+            "ttml", "xml", "dfxp" -> androidx.media3.common.MimeTypes.APPLICATION_TTML
+            else -> androidx.media3.common.MimeTypes.APPLICATION_SUBRIP
+        }
+        val position = player.currentPosition
+        val item = MediaItem.Builder()
+            .setUri(url)
+            .setMediaMetadata(MediaMetadata.Builder().setTitle(title).build())
+            .setSubtitleConfigurations(
+                listOf(
+                    MediaItem.SubtitleConfiguration.Builder(uri)
+                        .setMimeType(mime)
+                        .setLabel(name)
+                        .setSelectionFlags(C.SELECTION_FLAG_DEFAULT)
+                        .build()
+                )
+            )
+            .build()
+        player.setMediaItem(item, position)
+        player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
+            .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false).build()
+        player.prepare()
+        player.play()
+    }
+
+    fun seekBy(deltaMs: Long) {
+        val d = player.duration.takeIf { it != C.TIME_UNSET } ?: Long.MAX_VALUE
+        player.seekTo((player.currentPosition + deltaMs).coerceIn(0, d))
+    }
+
     fun setResizeMode(mode: Int) {
         _resizeMode.value = mode
     }
@@ -261,6 +299,39 @@ fun VideoPlayerScreen(
     val tracks by vm.tracks.collectAsStateWithLifecycle()
     val resizeMode by vm.resizeMode.collectAsStateWithLifecycle()
     val notice by vm.notice.collectAsStateWithLifecycle()
+    val castVm: com.mateof.tfm.cast.CastViewModel = hiltViewModel()
+    val castState by castVm.state.collectAsStateWithLifecycle()
+    var showCast by remember { mutableStateOf(false) }
+    var gestureLabel by remember { mutableStateOf<String?>(null) }
+    var playerViewRef by remember { mutableStateOf<PlayerView?>(null) }
+    val pickSubtitles = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            val name = runCatching { com.mateof.tfm.util.Uploads.describe(context, uri).name }.getOrDefault("subtitulos.srt")
+            vm.addSubtitles(uri, name)
+        }
+    }
+
+    // Picture in picture: on its own when leaving the app (Android 12+), or with the button.
+    val activity = context as? androidx.activity.ComponentActivity
+    var inPip by remember { mutableStateOf(false) }
+    DisposableEffect(activity) {
+        val listener = androidx.core.util.Consumer<androidx.core.app.PictureInPictureModeChangedInfo> { inPip = it.isInPictureInPictureMode }
+        activity?.addOnPictureInPictureModeChangedListener(listener)
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
+            activity?.setPictureInPictureParams(
+                android.app.PictureInPictureParams.Builder().setAutoEnterEnabled(true).setAspectRatio(android.util.Rational(16, 9)).build()
+            )
+        }
+        onDispose {
+            activity?.removeOnPictureInPictureModeChangedListener(listener)
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
+                activity?.setPictureInPictureParams(android.app.PictureInPictureParams.Builder().setAutoEnterEnabled(false).build())
+            }
+        }
+    }
+    LaunchedEffect(gestureLabel) { if (gestureLabel != null) { kotlinx.coroutines.delay(900); gestureLabel = null } }
 
     // Immersive fullscreen while the video screen is visible.
     DisposableEffect(Unit) {
@@ -288,11 +359,54 @@ fun VideoPlayerScreen(
                     setShowPreviousButton(false)
                     // Enable the built-in subtitle rendering surface.
                     subtitleView?.setApplyEmbeddedStyles(true)
+                    playerViewRef = this
+                    // Gestures on the empty area (the control buttons still get their taps):
+                    // double tap left/right seeks 10 s, vertical drags set brightness (left) and volume (right).
+                    val view = this
+                    val audio = ctx.getSystemService(android.content.Context.AUDIO_SERVICE) as android.media.AudioManager
+                    val detector = android.view.GestureDetector(ctx, object : android.view.GestureDetector.SimpleOnGestureListener() {
+                        override fun onDown(e: android.view.MotionEvent) = true
+                        override fun onSingleTapConfirmed(e: android.view.MotionEvent): Boolean {
+                            if (view.isControllerFullyVisible) view.hideController() else view.showController()
+                            return true
+                        }
+                        override fun onDoubleTap(e: android.view.MotionEvent): Boolean {
+                            val forward = e.x > view.width / 2f
+                            vm.seekBy(if (forward) 10_000 else -10_000)
+                            gestureLabel = if (forward) "+10 s" else "-10 s"
+                            return true
+                        }
+                        override fun onScroll(e1: android.view.MotionEvent?, e2: android.view.MotionEvent, dx: Float, dy: Float): Boolean {
+                            if (e1 == null || kotlin.math.abs(dy) < kotlin.math.abs(dx)) return false
+                            val delta = dy / view.height
+                            if (e1.x < view.width / 2f) {
+                                val window = (ctx as? Activity)?.window ?: return false
+                                val lp = window.attributes
+                                val cur = if (lp.screenBrightness < 0) 0.5f else lp.screenBrightness
+                                lp.screenBrightness = (cur + delta).coerceIn(0.02f, 1f)
+                                window.attributes = lp
+                                gestureLabel = "Brillo ${(lp.screenBrightness * 100).toInt()}%"
+                            } else {
+                                val max = audio.getStreamMaxVolume(android.media.AudioManager.STREAM_MUSIC)
+                                val cur = audio.getStreamVolume(android.media.AudioManager.STREAM_MUSIC)
+                                val next = (cur + delta * max * 1.5f).let { if (it > cur) kotlin.math.ceil(it) else kotlin.math.floor(it) }.toInt().coerceIn(0, max)
+                                if (next != cur) audio.setStreamVolume(android.media.AudioManager.STREAM_MUSIC, next, 0)
+                                gestureLabel = "Volumen ${next * 100 / max.coerceAtLeast(1)}%"
+                            }
+                            return true
+                        }
+                    })
+                    setOnTouchListener { _, ev -> detector.onTouchEvent(ev) }
                 }
             },
-            update = { view -> view.resizeMode = resizeMode },
+            update = { view ->
+                view.resizeMode = resizeMode
+                view.useController = !inPip
+            },
             modifier = Modifier.fillMaxSize()
         )
+        // In picture-in-picture only the video shows.
+        if (!inPip) {
         IconButton(
             onClick = { navController.popBackStack() },
             modifier = Modifier
@@ -313,9 +427,45 @@ fun VideoPlayerScreen(
                 .align(Alignment.TopEnd),
             horizontalArrangement = Arrangement.End
         ) {
+            IconButton(onClick = { showCast = true }) {
+                Icon(androidx.compose.material.icons.Icons.Outlined.Cast, "Enviar a la tele", tint = Color.White)
+            }
+            IconButton(onClick = { pickSubtitles.launch(arrayOf("*/*")) }) {
+                Icon(androidx.compose.material.icons.Icons.Outlined.Subtitles, "Cargar subtítulos del móvil", tint = Color.White)
+            }
             SubtitleMenu(tracks = tracks, onPick = vm::selectSubtitleTrack)
             AudioMenu(tracks = tracks, onPick = vm::selectAudioTrack)
             AspectRatioMenu(current = resizeMode, onPick = vm::setResizeMode)
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+                IconButton(onClick = {
+                    activity?.enterPictureInPictureMode(
+                        android.app.PictureInPictureParams.Builder().setAspectRatio(android.util.Rational(16, 9)).build()
+                    )
+                }) {
+                    Icon(androidx.compose.material.icons.Icons.Outlined.PictureInPictureAlt, "Imagen en imagen", tint = Color.White)
+                }
+            }
+        }
+        AnimatedVisibility(
+            visible = gestureLabel != null,
+            enter = fadeIn(), exit = fadeOut(),
+            modifier = Modifier.align(Alignment.Center)
+        ) {
+            Chiplet(gestureLabel ?: "", Modifier.padding(8.dp))
+        }
+        com.mateof.tfm.cast.CastingBar(castVm, Modifier.align(Alignment.BottomCenter).padding(bottom = 72.dp))
+        }
+        if (showCast) {
+            com.mateof.tfm.cast.CastSheet(
+                castVm,
+                onPick = { device ->
+                    castVm.cast(device, vm.url, vm.title, vm.player.currentPosition) {
+                        vm.player.pause()
+                        showCast = false
+                    }
+                },
+                onDismiss = { showCast = false }
+            )
         }
         AnimatedVisibility(
             visible = notice != null,

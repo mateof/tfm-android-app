@@ -380,6 +380,11 @@ fun SettingsScreen(navController: NavHostController, vm: SettingsViewModel = hil
 
                 Spacer(Modifier.height(16.dp))
 
+                // --------------------------------------------------- device
+                DeviceSettingsSection()
+
+                Spacer(Modifier.height(16.dp))
+
                 // --------------------------------------------------- server
                 SectionCard(icon = { Icon(Icons.Outlined.Dns, null) }, title = "Servidor") {
                     InfoLine("URL", state.serverUrl)
@@ -430,9 +435,14 @@ fun SettingsScreen(navController: NavHostController, vm: SettingsViewModel = hil
                         InfoLine("API key requerida", if (info.requiresApiKey) "Sí" else "No")
                     }
                     Spacer(Modifier.height(8.dp))
-                    OutlinedButton(onClick = {
-                        navController.navigate(Routes.SETUP)
-                    }) { Text("Cambiar servidor / API key") }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(onClick = {
+                            navController.navigate(Routes.SETUP)
+                        }) { Text("Cambiar servidor") }
+                        OutlinedButton(onClick = {
+                            navController.navigate(Routes.SYSTEM)
+                        }) { Text("Sistema y mantenimiento") }
+                    }
                 }
 
                 Spacer(Modifier.height(16.dp))

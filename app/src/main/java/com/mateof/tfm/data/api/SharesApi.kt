@@ -19,6 +19,22 @@ interface SharesApi {
         @Query("pageSize") pageSize: Int = 100
     ): ApiEnvelope<List<SharedCollectionDto>>
 
+    /** A portable description of a channel (or one folder): import it on another server. */
+    @GET("api/v1/shares/export")
+    suspend fun export(
+        @Query("channelId") channelId: String,
+        @Query("folderId") folderId: String? = null,
+        @Query("name") name: String? = null
+    ): ApiEnvelope<kotlinx.serialization.json.JsonObject>
+
+    // 202 { importId, kind }; progress arrives as ImportProgress on /hubs/events.
+    @POST("api/v1/shares/import")
+    suspend fun importJson(@Body body: kotlinx.serialization.json.JsonObject): ApiEnvelope<kotlinx.serialization.json.JsonElement>
+
+    @retrofit2.http.Multipart
+    @POST("api/v1/shares/import")
+    suspend fun importFile(@retrofit2.http.Part file: okhttp3.MultipartBody.Part): ApiEnvelope<kotlinx.serialization.json.JsonElement>
+
     @DELETE("api/v1/shares/{id}")
     suspend fun delete(@Path("id") id: String): ApiEnvelope<Unit>
 

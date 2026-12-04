@@ -26,6 +26,7 @@ object Feature {
     const val SEARCH = "search.v1"
     const val PLAYER_SYNC = "player.sync"
     const val TRANSFERS_REMOVE = "transfers.remove"
+    const val DELETE_OPERATIONS = "files.deleteOperations"
 }
 
 // ---------------------------------------------------------------------------
@@ -62,6 +63,29 @@ data class MessagesPageDto(
     val items: List<ChannelMessageDto> = emptyList(),
     val total: Long = 0,
     val nextOffsetId: Long? = null
+)
+
+@Serializable
+data class ChatWindowDto(
+    // Newest first.
+    val items: List<ChannelMessageDto> = emptyList(),
+    val hasOlder: Boolean = false,
+    val hasNewer: Boolean = false,
+    // Ends of the window; they count unlisted service messages, so page with these.
+    val oldestId: Long? = null,
+    val newestId: Long? = null
+)
+
+@Serializable
+data class MessageCountsDto(
+    val media: Long = 0,
+    val photos: Long = 0,
+    val videos: Long = 0,
+    val documents: Long = 0,
+    val audio: Long = 0,
+    val voice: Long = 0,
+    val gifs: Long = 0,
+    val links: Long = 0
 )
 
 // ---------------------------------------------------------------------------
@@ -231,4 +255,131 @@ data class AuthStateEventDto(val telegramLoggedIn: Boolean = true)
 data class PlayerDataChangedEventDto(
     val kind: String? = null,
     val key: String? = null
+)
+
+data class ImportProgressEventDto(
+    val id: String? = null,
+    val kind: String? = null,
+    val percent: Int = 0,
+    val message: String? = null,
+    val total: Int = 0,
+    val completed: Int = 0,
+    val done: Boolean = false,
+    val error: String? = null
+)
+
+// Also the REST shape of GET /api/v1/delete-operations/{id}.
+@Serializable
+data class DeleteProgressEventDto(
+    val id: String? = null,
+    val kind: String? = null,
+    val channelId: String? = null,
+    val channelName: String? = null,
+    val itemCount: Int = 0,
+    val phase: String? = null,
+    val counted: Boolean = false,
+    val finished: Boolean = false,
+    val totalFiles: Int = 0,
+    val totalFolders: Int = 0,
+    val totalBytes: Long = 0,
+    val processedFiles: Int = 0,
+    val processedFolders: Int = 0,
+    val processedBytes: Long = 0,
+    val messagesDeleted: Int = 0,
+    val indexOnly: Boolean = false,
+    val currentItem: String? = null,
+    val failedCount: Int = 0,
+    val waitUntil: String? = null,
+    val cancelRequested: Boolean = false,
+    val error: String? = null
+)
+
+@Serializable
+data class DeleteOperationStartedDto(val operationId: String? = null)
+
+@Serializable
+data class LocalPathsRequest(val paths: List<String>)
+
+@Serializable
+data class LocalCopyMoveRequest(val paths: List<String>, val targetPath: String, val overwrite: Boolean = false)
+
+@Serializable
+data class UploadPreviewRequest(
+    val channelId: String,
+    val localPaths: List<String>,
+    val targetPath: String? = null,
+    val findDuplicates: Boolean = false,
+    val maxItems: Int = 0
+)
+
+@Serializable
+data class UploadPreviewDto(
+    val targetPath: String? = null,
+    val targetFolderExists: Boolean = true,
+    val newFiles: Int = 0,
+    val newBytes: Long = 0,
+    val replacedFiles: Int = 0,
+    val replacedBytes: Long = 0,
+    val filesToUpload: Int = 0,
+    val bytesToUpload: Long = 0,
+    val skippedFiles: Int = 0,
+    val skippedEmpty: Int = 0,
+    val skippedNewerInChannel: Int = 0,
+    val foldersToCreate: Int = 0,
+    val duplicateCheck: Boolean = false,
+    val duplicates: List<kotlinx.serialization.json.JsonElement> = emptyList()
+)
+
+// ---------------------------------------------------------------------------
+// System administration
+// ---------------------------------------------------------------------------
+
+@Serializable
+data class ChannelDatabaseDto(
+    val channelId: String = "",
+    val channelName: String? = null,
+    val sizeInBytes: Long = 0,
+    val sizeText: String? = null,
+    val documentCount: Long = 0,
+    val createdAt: String? = null,
+    val lastModified: String? = null
+)
+
+@Serializable
+data class PathAnalysisDto(
+    val databaseName: String? = null,
+    val totalItems: Long = 0,
+    val itemsWithIssues: Long = 0,
+    val filterPathIssues: Long = 0,
+    val filterIdIssues: Long = 0,
+    val filePathIssues: Long = 0,
+    val hasIssues: Boolean = false,
+    val error: String? = null
+)
+
+@Serializable
+data class ImageCacheInfoDto(
+    val channelImages: Int = 0,
+    val thumbnails: Int = 0,
+    val libraryImages: Int = 0,
+    val sizeInBytes: Long = 0,
+    val sizeText: String? = null
+)
+
+@Serializable
+data class FfmpegInfoDto(
+    val available: Boolean = false,
+    val version: String? = null,
+    val transcodingEnabled: Boolean = false
+)
+
+@Serializable
+data class LogEntryDto(
+    val id: String = "",
+    val timestamp: String? = null,
+    val level: String? = null,
+    val message: String? = null,
+    val logger: String? = null,
+    val exception: String? = null,
+    val version: String? = null
 )

@@ -76,4 +76,8 @@ object AppModule {
     @Provides @Singleton fun provideSearchApi(r: Retrofit): SearchApi = r.create(SearchApi::class.java)
     @Provides @Singleton fun providePlayerApi(r: Retrofit): PlayerApi = r.create(PlayerApi::class.java)
     @Provides @Singleton fun provideLibraryApi(r: Retrofit): LibraryApi = r.create(LibraryApi::class.java)
+    @Provides @Singleton fun provideAdminApi(r: Retrofit): com.mateof.tfm.data.api.AdminApi =
+        r.create(com.mateof.tfm.data.api.AdminApi::class.java)
+    @Provides @Singleton fun provideDeleteOperationsApi(r: Retrofit): com.mateof.tfm.data.api.DeleteOperationsApi =
+        r.create(com.mateof.tfm.data.api.DeleteOperationsApi::class.java)
 }

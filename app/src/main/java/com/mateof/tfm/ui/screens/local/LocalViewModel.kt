@@ -62,6 +62,7 @@ class LocalViewModel @Inject constructor(
     private val downloader: DeviceDownloader,
     private val externalOpener: ExternalOpener,
     private val videoPlayers: VideoPlayers,
+    private val deleteOps: com.mateof.tfm.data.repo.DeleteOperations,
     @ApplicationContext private val appContext: Context
 ) : ViewModel() {
 
@@ -74,6 +75,20 @@ class LocalViewModel @Inject constructor(
     private var loadJob: Job? = null
 
     init {
+        viewModelScope.launch {
+            deleteOps.finished.collect { op ->
+                if (!(op.kind == "local")) return@collect
+                notify(
+                    when (op.phase) {
+                        "cancelled" -> "Borrado cancelado · ${op.processedFiles} ficheros eliminados"
+                        "failed" -> "El borrado falló" + (op.error?.let { ": $it" } ?: "")
+                        else -> "${op.processedFiles} ficheros y ${op.processedFolders} carpetas eliminados" +
+                            (if (op.failedCount > 0) " · ${op.failedCount} fallidos" else "")
+                    }
+                )
+                load()
+            }
+        }
         load()
     }
 
@@ -139,9 +154,22 @@ class LocalViewModel @Inject constructor(
 
     // --------------------------------------------------------------- actions
 
+    /** Background deletes of this place, shown as progress cards. */
+    val deletes = deleteOps.ops
+
+    fun cancelDelete(id: String) = deleteOps.cancel(id)
+    fun dismissDelete(id: String) = deleteOps.dismiss(id)
+
     fun delete(paths: List<String>) {
         viewModelScope.launch {
             _state.value = _state.value.copy(busy = true)
+            // Server 4.x deletes in the background (and frees the Telegram messages).
+            val opId = runCatching { deleteOps.startLocal(paths) }.getOrNull()
+            if (opId != null) {
+                _state.value = _state.value.copy(busy = false)
+                clearSelection()
+                return@launch
+            }
             runCatching { apiCall { localApi.delete(LocalDeleteRequest(paths)) } }
                 .onSuccess { r ->
                     _state.value = _state.value.copy(busy = false)
@@ -198,24 +226,69 @@ class LocalViewModel @Inject constructor(
         }
     }
 
+    /** Each file goes as a background upload with its own notification; it survives closing the app. */
     fun uploadFromDevice(uris: List<Uri>) {
         if (uris.isEmpty()) return
-        notify("Subiendo ${uris.size} fichero(s) al almacenamiento del servidor…")
-        val path = _state.value.path
-        uris.forEach { uri ->
-            uploadScope.launch {
-                runCatching {
-                    val picked = Uploads.describe(appContext, uri)
-                    val part = Uploads.filePart(appContext, picked)
-                    val pathBody = path.ifBlank { null }?.toRequestBody("text/plain".toMediaType())
-                    apiCall { localApi.upload(part, pathBody) }
-                }.onSuccess { notify("Subida completada") }
-                    .onFailure { e -> notify("Error subiendo: ${e.userMessage()}") }
-            }
-        }
+        com.mateof.tfm.work.UploadWorker.enqueue(appContext, uris, com.mateof.tfm.work.UploadTarget(null, _state.value.path, "Almacenamiento local"))
+        notify("${uris.size} fichero(s) en cola de subida; sigue el progreso en las notificaciones")
     }
 
     // ------------------------------------------------------ upload to channel
+
+    /** Upload awaiting confirmation, with what the server says it would do. */
+    data class PendingUpload(
+        val paths: List<String>,
+        val channel: ChannelDto,
+        val targetPath: String,
+        val preview: com.mateof.tfm.data.model.UploadPreviewDto
+    )
+
+    private val _pendingUpload = kotlinx.coroutines.flow.MutableStateFlow<PendingUpload?>(null)
+    val pendingUpload = _pendingUpload.asStateFlow()
+
+    /** Asks the server for a dry run first; older servers upload straight away. */
+    fun prepareUpload(paths: List<String>, channel: ChannelDto, targetPath: String) {
+        viewModelScope.launch {
+            _state.value = _state.value.copy(busy = true)
+            val preview = runCatching {
+                apiCall {
+                    transfersApi.previewUploads(
+                        com.mateof.tfm.data.model.UploadPreviewRequest(channel.id.toString(), paths, targetPath, findDuplicates = true)
+                    )
+                }
+            }.getOrNull()
+            _state.value = _state.value.copy(busy = false)
+            if (preview == null) uploadToChannel(paths, channel, targetPath)
+            else _pendingUpload.value = PendingUpload(paths, channel, targetPath, preview)
+        }
+    }
+
+    fun confirmUpload() {
+        val p = _pendingUpload.value ?: return
+        _pendingUpload.value = null
+        uploadToChannel(p.paths, p.channel, p.targetPath)
+    }
+
+    fun cancelUpload() { _pendingUpload.value = null }
+
+    fun copyOrMove(paths: List<String>, targetPath: String, move: Boolean) {
+        viewModelScope.launch {
+            _state.value = _state.value.copy(busy = true)
+            runCatching {
+                val body = com.mateof.tfm.data.model.LocalCopyMoveRequest(paths, targetPath.trim('/'))
+                apiCall { if (move) localApi.move(body) else localApi.copy(body) }
+            }.onSuccess { r ->
+                _state.value = _state.value.copy(busy = false)
+                val skipped = r.skipped.size
+                notify((if (move) "Movidos " else "Copiados ") + "${r.accepted ?: paths.size} elementos" + if (skipped > 0) " · $skipped omitidos (ya existían)" else "")
+                clearSelection()
+                load()
+            }.onFailure { e ->
+                _state.value = _state.value.copy(busy = false)
+                notify(e.userMessage())
+            }
+        }
+    }
 
     fun uploadToChannel(paths: List<String>, channel: ChannelDto, targetPath: String) {
         viewModelScope.launch {

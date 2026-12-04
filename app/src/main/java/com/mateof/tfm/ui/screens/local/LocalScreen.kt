@@ -1,5 +1,7 @@
 package com.mateof.tfm.ui.screens.local
 
+import androidx.compose.material.icons.outlined.DriveFileMove
+import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Settings
 import com.mateof.tfm.data.repo.TrackKeys
 import com.mateof.tfm.ui.components.ScreenHeader
@@ -89,6 +91,8 @@ fun LocalScreen(navController: NavHostController, vm: LocalViewModel = hiltViewM
     var renameFor by remember { mutableStateOf<ApiFileDto?>(null) }
     var deleteFor by remember { mutableStateOf<List<String>?>(null) }
     var channelPickerFor by remember { mutableStateOf<List<String>?>(null) }
+    var copyMoveFor by remember { mutableStateOf<Pair<List<String>, Boolean>?>(null) }
+    val pendingUpload by vm.pendingUpload.collectAsStateWithLifecycle()
     // (paths, channel) once a target channel is chosen; drives the folder picker.
     var folderPickerFor by remember {
         mutableStateOf<Pair<List<String>, com.mateof.tfm.data.model.ChannelDto>?>(null)
@@ -132,6 +136,12 @@ fun LocalScreen(navController: NavHostController, vm: LocalViewModel = hiltViewM
                             channelPickerFor = state.selection.toList()
                         }) {
                             Icon(Icons.Outlined.CloudUpload, "Subir a canal")
+                        }
+                        IconButton(onClick = { copyMoveFor = state.selection.toList() to false }) {
+                            Icon(Icons.Outlined.ContentCopy, "Copiar a…")
+                        }
+                        IconButton(onClick = { copyMoveFor = state.selection.toList() to true }) {
+                            Icon(Icons.Outlined.DriveFileMove, "Mover a…")
                         }
                         IconButton(onClick = { deleteFor = state.selection.toList() }) {
                             Icon(Icons.Outlined.Delete, "Eliminar")
@@ -178,6 +188,10 @@ fun LocalScreen(navController: NavHostController, vm: LocalViewModel = hiltViewM
                 }
             }
 
+            val deletes by vm.deletes.collectAsStateWithLifecycle()
+            deletes.values.filter { it.kind == "local" }.forEach { op ->
+                com.mateof.tfm.ui.components.DeleteProgressCard(op, onCancel = { vm.cancelDelete(op.id!!) }, onDismiss = { vm.dismissDelete(op.id!!) })
+            }
             when {
                 state.loading -> SkeletonList()
                 state.error != null -> ErrorState(state.error!!, onRetry = { vm.load() })
@@ -348,11 +362,46 @@ fun LocalScreen(navController: NavHostController, vm: LocalViewModel = hiltViewM
             channelId = channel.id.toString(),
             channelName = channel.name ?: "",
             onPick = { targetPath ->
-                vm.uploadToChannel(paths, channel, targetPath)
+                vm.prepareUpload(paths, channel, targetPath)
                 folderPickerFor = null
             },
             onDismiss = { folderPickerFor = null }
         )
     }
-}
 
+    copyMoveFor?.let { (paths, move) ->
+        com.mateof.tfm.ui.components.LocalFolderPicker(
+            title = if (move) "Mover ${paths.size} elementos a…" else "Copiar ${paths.size} elementos a…",
+            confirmLabel = if (move) "Mover aquí" else "Copiar aquí",
+            onPick = { target -> vm.copyOrMove(paths, target, move); copyMoveFor = null },
+            onDismiss = { copyMoveFor = null }
+        )
+    }
+
+    pendingUpload?.let { p ->
+        val pv = p.preview
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = vm::cancelUpload,
+            title = { Text("Subir a «${p.channel.name}»") },
+            text = {
+                Column {
+                    Text("${pv.filesToUpload} ficheros · ${Format.bytes(pv.bytesToUpload)} a enviar")
+                    if (pv.newFiles > 0) Text("• ${pv.newFiles} nuevos", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (pv.replacedFiles > 0) Text("• ${pv.replacedFiles} reemplazan una versión anterior", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (pv.skippedNewerInChannel > 0) Text("• ${pv.skippedNewerInChannel} omitidos: el canal tiene una versión más nueva", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (pv.skippedEmpty > 0) Text("• ${pv.skippedEmpty} vacíos, no se envían", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (pv.foldersToCreate > 0) Text("• ${pv.foldersToCreate} carpetas nuevas", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (pv.duplicates.isNotEmpty()) Text(
+                        "• ${pv.duplicates.size} ya están en el canal en otra carpeta",
+                        color = com.mateof.tfm.ui.theme.TfmTheme.colors.warning
+                    )
+                    if (!pv.targetFolderExists) Text("La carpeta de destino no existe: irán a la raíz del canal.", color = com.mateof.tfm.ui.theme.TfmTheme.colors.warning)
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = vm::confirmUpload, enabled = pv.filesToUpload > 0 || pv.foldersToCreate > 0) { Text("Subir") }
+            },
+            dismissButton = { TextButton(onClick = vm::cancelUpload) { Text("Cancelar") } }
+        )
+    }
+}

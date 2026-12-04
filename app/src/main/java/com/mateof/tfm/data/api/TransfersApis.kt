@@ -52,6 +52,10 @@ interface TransfersApi {
     @POST("api/v1/transfers/uploads")
     suspend fun startUploads(@Body body: StartUploadsRequest): ApiEnvelope<OperationResultDto>
 
+    /** Dry run of an upload: what would be new, replaced or skipped. */
+    @POST("api/v1/transfers/uploads/preview")
+    suspend fun previewUploads(@Body body: com.mateof.tfm.data.model.UploadPreviewRequest): ApiEnvelope<com.mateof.tfm.data.model.UploadPreviewDto>
+
     @POST("api/v1/transfers/messages")
     suspend fun downloadMessages(@Body body: DownloadMessagesRequest): ApiEnvelope<OperationResultDto>
 
@@ -139,6 +143,12 @@ interface LocalApi {
         @Part file: MultipartBody.Part,
         @Part("path") path: RequestBody? = null
     ): ApiEnvelope<ApiFileDto>
+
+    @POST("api/v1/local/copy")
+    suspend fun copy(@Body body: com.mateof.tfm.data.model.LocalCopyMoveRequest): ApiEnvelope<OperationResultDto>
+
+    @POST("api/v1/local/move")
+    suspend fun move(@Body body: com.mateof.tfm.data.model.LocalCopyMoveRequest): ApiEnvelope<OperationResultDto>
 
     @POST("api/v1/local/cache/clear")
     suspend fun clearCache(): ApiEnvelope<Unit>
