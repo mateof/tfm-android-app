@@ -363,7 +363,12 @@ data class StartDownloadsRequest(
     val channelId: String,
     val fileIds: List<String>,
     val targetPath: String? = null,
-    val sharedCollectionId: String? = null
+    val sharedCollectionId: String? = null,
+    /** Extract the archives when their download finishes (`transfers.autoExtract`). */
+    val extractArchives: Boolean? = null,
+    val deleteArchivesAfterExtract: Boolean? = null,
+    /** Kept in memory by the server only. */
+    val archivePassword: String? = null
 )
 
 @Serializable
@@ -377,7 +382,12 @@ data class StartUploadsRequest(
 data class DownloadMessagesRequest(
     val chatId: Long,
     val messageIds: List<Long>,
-    val targetPath: String? = null
+    val targetPath: String? = null,
+    /** Extract the archives when their download finishes (`transfers.autoExtract`). */
+    val extractArchives: Boolean? = null,
+    val deleteArchivesAfterExtract: Boolean? = null,
+    /** Kept in memory by the server only. */
+    val archivePassword: String? = null
 )
 
 @Serializable

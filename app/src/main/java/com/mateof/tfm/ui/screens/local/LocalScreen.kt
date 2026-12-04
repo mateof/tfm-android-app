@@ -24,7 +24,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.outlined.Archive
 import androidx.compose.material.icons.outlined.CleaningServices
+import androidx.compose.material.icons.outlined.Unarchive
 import androidx.compose.material.icons.outlined.CloudUpload
 import androidx.compose.material.icons.outlined.CreateNewFolder
 import androidx.compose.material.icons.outlined.Delete
@@ -97,6 +99,8 @@ fun LocalScreen(navController: NavHostController, vm: LocalViewModel = hiltViewM
     var folderPickerFor by remember {
         mutableStateOf<Pair<List<String>, com.mateof.tfm.data.model.ChannelDto>?>(null)
     }
+    var extractFor by remember { mutableStateOf<ApiFileDto?>(null) }
+    var compressFor by remember { mutableStateOf<List<String>?>(null) }
     var showCreateFolder by rememberSaveable { mutableStateOf(false) }
     var confirmClearCache by rememberSaveable { mutableStateOf(false) }
 
@@ -144,6 +148,11 @@ fun LocalScreen(navController: NavHostController, vm: LocalViewModel = hiltViewM
                         }
                         IconButton(onClick = { copyMoveFor = state.selection.toList() to true }) {
                             Icon(Icons.Outlined.DriveFileMove, "Mover a…")
+                        }
+                        if (vm.archivesSupported) {
+                            IconButton(onClick = { compressFor = state.selection.toList() }) {
+                                Icon(Icons.Outlined.Archive, "Comprimir")
+                            }
                         }
                         IconButton(onClick = { deleteFor = state.selection.toList() }) {
                             Icon(Icons.Outlined.Delete, "Eliminar")
@@ -193,6 +202,10 @@ fun LocalScreen(navController: NavHostController, vm: LocalViewModel = hiltViewM
             val deletes by vm.deletes.collectAsStateWithLifecycle()
             deletes.values.filter { it.kind == "local" }.forEach { op ->
                 com.mateof.tfm.ui.components.DeleteProgressCard(op, onCancel = { vm.cancelDelete(op.id!!) }, onDismiss = { vm.dismissDelete(op.id!!) })
+            }
+            val archives by vm.archives.collectAsStateWithLifecycle()
+            archives.values.forEach { op ->
+                com.mateof.tfm.ui.components.ArchiveProgressCard(op, onCancel = { vm.cancelArchive(op.id!!) }, onDismiss = { vm.dismissArchive(op.id!!) })
             }
             when {
                 state.loading -> SkeletonList()
@@ -291,6 +304,21 @@ fun LocalScreen(navController: NavHostController, vm: LocalViewModel = hiltViewM
                     }
                 )
             }
+            if (vm.archivesSupported && vm.isArchive(file)) {
+                ListItem(
+                    headlineContent = { Text("Descomprimir…") },
+                    supportingContent = { Text("Ver qué contiene y extraerlo aquí") },
+                    leadingContent = { Icon(Icons.Outlined.Unarchive, null) },
+                    modifier = Modifier.clickable { extractFor = file; actionsFor = null }
+                )
+            }
+            if (vm.archivesSupported) {
+                ListItem(
+                    headlineContent = { Text("Comprimir…") },
+                    leadingContent = { Icon(Icons.Outlined.Archive, null) },
+                    modifier = Modifier.clickable { compressFor = listOf(file.id); actionsFor = null }
+                )
+            }
             ListItem(
                 headlineContent = { Text("Renombrar") },
                 leadingContent = { Icon(Icons.Outlined.Edit, null) },
@@ -307,6 +335,27 @@ fun LocalScreen(navController: NavHostController, vm: LocalViewModel = hiltViewM
             )
             Spacer(Modifier.height(24.dp))
         }
+    }
+
+    extractFor?.let { file ->
+        com.mateof.tfm.ui.components.ExtractArchiveDialog(
+            path = file.id,
+            name = file.name,
+            loadEntries = { password -> vm.archiveEntries(file.id, password) },
+            onExtract = vm::extract,
+            onDismiss = { extractFor = null }
+        )
+    }
+
+    compressFor?.let { paths ->
+        val formats by vm.archiveFormats.collectAsStateWithLifecycle()
+        com.mateof.tfm.ui.components.CompressDialog(
+            paths = paths,
+            defaultName = vm.compressName(paths),
+            formats = formats,
+            onCompress = vm::compress,
+            onDismiss = { compressFor = null }
+        )
     }
 
     renameFor?.let { file ->

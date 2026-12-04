@@ -74,6 +74,10 @@ class EventsHubClient @Inject constructor(
     private val _deletes = MutableSharedFlow<com.mateof.tfm.data.model.DeleteProgressEventDto>(extraBufferCapacity = 64)
     val deletes: SharedFlow<com.mateof.tfm.data.model.DeleteProgressEventDto> = _deletes.asSharedFlow()
 
+    private val _archives = MutableSharedFlow<com.mateof.tfm.data.model.ArchiveOperationDto>(extraBufferCapacity = 64)
+    /** Extractions and compressions (`ArchiveProgress`), also the automatic ones after a download. */
+    val archives: SharedFlow<com.mateof.tfm.data.model.ArchiveOperationDto> = _archives.asSharedFlow()
+
     private val _metrics = MutableSharedFlow<com.mateof.tfm.data.model.SystemMetricsDto>(extraBufferCapacity = 4)
     val metrics: SharedFlow<com.mateof.tfm.data.model.SystemMetricsDto> = _metrics.asSharedFlow()
     private var metricsWanted = false
@@ -185,6 +189,11 @@ class EventsHubClient @Inject constructor(
             "DeleteProgress",
             { e: com.mateof.tfm.data.model.DeleteProgressEventDto -> _deletes.tryEmit(e) },
             com.mateof.tfm.data.model.DeleteProgressEventDto::class.java
+        )
+        connection.on(
+            "ArchiveProgress",
+            { e: com.mateof.tfm.data.model.ArchiveOperationDto -> _archives.tryEmit(e) },
+            com.mateof.tfm.data.model.ArchiveOperationDto::class.java
         )
         connection.on(
             "Metrics",
