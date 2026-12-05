@@ -22,11 +22,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AutoStories
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.LibraryMusic
 import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.Storage
 import androidx.compose.material.icons.filled.SwapVert
+import androidx.compose.material.icons.outlined.AutoStories
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.LibraryMusic
 import androidx.compose.material.icons.outlined.Movie
@@ -60,7 +62,12 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import com.mateof.tfm.data.model.Feature
+import com.mateof.tfm.playback.BookKeys
 import com.mateof.tfm.ui.components.MiniPlayer
+import com.mateof.tfm.ui.screens.audiobooks.AudiobookDetailScreen
+import com.mateof.tfm.ui.screens.audiobooks.AudiobookPlayerScreen
+import com.mateof.tfm.ui.screens.audiobooks.AudiobooksScreen
 import com.mateof.tfm.ui.screens.channels.ChannelsScreen
 import com.mateof.tfm.ui.screens.files.FilesScreen
 import com.mateof.tfm.ui.screens.gate.GateScreen
@@ -94,6 +101,10 @@ object Routes {
     const val LIBRARY_REVIEW = "library/review"
     const val SYSTEM = "system"
     const val SHARE = "share"
+    const val AUDIOBOOKS = "audiobooks"
+    const val AUDIOBOOK_PLAYER = "audiobook/player"
+
+    fun audiobook(id: String) = "audiobook/item/${Uri.encode(id)}"
 
     fun files(channelId: String, name: String, path: String = "/", collectionId: String? = null) =
         "files/$channelId?name=${Uri.encode(name)}&path=${Uri.encode(path)}&collection=${Uri.encode(collectionId ?: "")}"
@@ -127,6 +138,7 @@ private val TABS = listOf(
     TabItem(Routes.LOCAL, "Local", Icons.Outlined.Storage, Icons.Filled.Storage),
     TabItem(Routes.LIBRARY, "Biblioteca", Icons.Outlined.Movie, Icons.Filled.Movie),
     TabItem(Routes.MUSIC, "Música", Icons.Outlined.LibraryMusic, Icons.Filled.LibraryMusic),
+    TabItem(Routes.AUDIOBOOKS, "Libros", Icons.Outlined.AutoStories, Icons.Filled.AutoStories),
     TabItem(Routes.TRANSFERS, "Transfers", Icons.Outlined.SwapVert, Icons.Filled.SwapVert)
 )
 
@@ -135,7 +147,7 @@ private val TAB_ROUTES = TABS.map { it.route }.toSet()
 private fun NavBackStackEntry.isTab() = destination.route in TAB_ROUTES
 
 private fun NavBackStackEntry.isSheet() =
-    destination.route == Routes.PLAYER
+    destination.route == Routes.PLAYER || destination.route == Routes.AUDIOBOOK_PLAYER
 
 // Tabs cross-fade; pushed screens slide in from the side; the player rises from the bottom.
 private fun AnimatedContentTransitionScope<NavBackStackEntry>.enter(): EnterTransition = when {
@@ -167,6 +179,9 @@ fun AppRoot(vm: AppRootViewModel = hiltViewModel()) {
     val nowPlaying by vm.nowPlaying.collectAsStateWithLifecycle()
     val controller by vm.controller.collectAsStateWithLifecycle()
     val loggedIn by vm.telegramLoggedIn.collectAsStateWithLifecycle()
+    val features by vm.features.collectAsStateWithLifecycle()
+    // Sections the server cannot back stay out of the navigation.
+    val tabs = TABS.filter { it.route != Routes.AUDIOBOOKS || Feature.AUDIOBOOKS in features }
     val snackbar = remember { SnackbarHostState() }
 
     // Tablets and unfolded foldables get a side rail instead of the bottom bar.
@@ -178,7 +193,7 @@ fun AppRoot(vm: AppRootViewModel = hiltViewModel()) {
     // players and the setup/login flow.
     val showMiniPlayer = nowPlaying.hasMedia &&
         currentRoute != null &&
-        currentRoute != Routes.PLAYER &&
+        currentRoute != Routes.PLAYER && currentRoute != Routes.AUDIOBOOK_PLAYER &&
         currentRoute != Routes.GATE && currentRoute != Routes.SETUP && currentRoute != Routes.LOGIN &&
         !currentRoute.startsWith("video") &&
         !currentRoute.startsWith("image")
@@ -236,7 +251,10 @@ fun AppRoot(vm: AppRootViewModel = hiltViewModel()) {
                         onToggle = vm::togglePlayPause,
                         onNext = vm::next,
                         onPrevious = vm::previous,
-                        onOpen = { navController.navigate(Routes.PLAYER) },
+                        onOpen = {
+                            val book = BookKeys.bookId(nowPlaying.mediaId) != null
+                            navController.navigate(if (book) Routes.AUDIOBOOK_PLAYER else Routes.PLAYER)
+                        },
                         onClose = vm::stopPlayback
                     )
                     }
@@ -247,7 +265,7 @@ fun AppRoot(vm: AppRootViewModel = hiltViewModel()) {
                     exit = shrinkVertically() + fadeOut()
                 ) {
                     NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
-                        TABS.forEach { tab ->
+                        tabs.forEach { tab ->
                             val selected = currentRoute == tab.route
                             val active = summary?.isWorking == true && tab.route == Routes.TRANSFERS
                             NavigationBarItem(
@@ -294,7 +312,7 @@ fun AppRoot(vm: AppRootViewModel = hiltViewModel()) {
                 containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
                 header = { androidx.compose.foundation.layout.Spacer(Modifier.padding(top = 8.dp)) }
             ) {
-                TABS.forEach { tab ->
+                tabs.forEach { tab ->
                     val selected = currentRoute == tab.route
                     val active = summary?.isWorking == true && tab.route == Routes.TRANSFERS
                     androidx.compose.material3.NavigationRailItem(
@@ -335,6 +353,9 @@ fun AppRoot(vm: AppRootViewModel = hiltViewModel()) {
             composable(Routes.TRANSFERS) { TransfersScreen(navController) }
             composable(Routes.SETTINGS) { SettingsScreen(navController) }
             composable(Routes.PLAYER) { PlayerScreen(navController) }
+            composable(Routes.AUDIOBOOKS) { AudiobooksScreen(navController) }
+            composable("audiobook/item/{id}") { AudiobookDetailScreen(navController) }
+            composable(Routes.AUDIOBOOK_PLAYER) { AudiobookPlayerScreen(navController) }
             composable(Routes.SEARCH) { SearchScreen(navController) }
             composable("files/{channelId}?name={name}&path={path}&collection={collection}") { FilesScreen(navController) }
             composable("chat/{channelId}?name={name}&message={message}") { ChatScreen(navController) }

@@ -40,6 +40,9 @@ class PlaybackService : MediaLibraryService() {
     @Inject
     lateinit var library: AutoLibrary
 
+    @Inject
+    lateinit var audiobooks: AudiobookSession
+
     private val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Main)
     private var mediaSession: MediaLibrarySession? = null
 
@@ -112,6 +115,7 @@ class PlaybackService : MediaLibraryService() {
             .setSessionActivity(sessionIntent)
             .build()
         tracker.attach(player, this)
+        audiobooks.attach(player)
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaLibrarySession? =
@@ -126,6 +130,7 @@ class PlaybackService : MediaLibraryService() {
 
     override fun onDestroy() {
         tracker.detach()
+        audiobooks.detach()
         scope.cancel()
         mediaSession?.run {
             player.release()

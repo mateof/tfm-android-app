@@ -31,6 +31,7 @@ object Feature {
     const val AUDIO_INFO = "files.audioInfo"
     const val ARCHIVES = "local.archives"
     const val AUTO_EXTRACT = "transfers.autoExtract"
+    const val AUDIOBOOKS = "audiobooks"
 }
 
 // ---------------------------------------------------------------------------
