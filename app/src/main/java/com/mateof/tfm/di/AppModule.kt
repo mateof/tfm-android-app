@@ -80,6 +80,8 @@ object AppModule {
         r.create(com.mateof.tfm.data.api.AdminApi::class.java)
     @Provides @Singleton fun provideArchivesApi(r: Retrofit): com.mateof.tfm.data.api.ArchivesApi =
         r.create(com.mateof.tfm.data.api.ArchivesApi::class.java)
+    @Provides @Singleton fun provideAudiobooksApi(r: Retrofit): com.mateof.tfm.data.api.AudiobooksApi =
+        r.create(com.mateof.tfm.data.api.AudiobooksApi::class.java)
     @Provides @Singleton fun provideDeleteOperationsApi(r: Retrofit): com.mateof.tfm.data.api.DeleteOperationsApi =
         r.create(com.mateof.tfm.data.api.DeleteOperationsApi::class.java)
 }

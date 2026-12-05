@@ -32,6 +32,7 @@ class AppRootViewModel @Inject constructor(
     val nowPlaying = player.nowPlaying
     val controller = player.controller
     val telegramLoggedIn = events.telegramLoggedIn
+    val features = capabilities.features
 
     /** Server notifications the user wants to see, plus the player's own notices. */
     val notifications: Flow<NotificationEventDto> = events.notifications
