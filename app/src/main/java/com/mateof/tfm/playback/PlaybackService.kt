@@ -86,6 +86,7 @@ class PlaybackService : MediaLibraryService() {
             }
 
         val player = ExoPlayer.Builder(this)
+            .setLoadControl(Buffering.loadControl())
             .setMediaSourceFactory(
                 DefaultMediaSourceFactory(
                     // The server sends uncached files in pieces; read them as one file.

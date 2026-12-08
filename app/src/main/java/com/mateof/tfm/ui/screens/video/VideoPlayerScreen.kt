@@ -138,6 +138,7 @@ class VideoPlayerViewModel @Inject constructor(
         val extractorsFactory = DefaultExtractorsFactory()
             .setConstantBitrateSeekingEnabled(true)
         player = ExoPlayer.Builder(context, renderersFactory)
+            .setLoadControl(com.mateof.tfm.playback.Buffering.loadControl())
             .setMediaSourceFactory(
                 DefaultMediaSourceFactory(
                     DefaultDataSource.Factory(context, com.mateof.tfm.playback.StitchingDataSource.Factory(httpFactory)),
