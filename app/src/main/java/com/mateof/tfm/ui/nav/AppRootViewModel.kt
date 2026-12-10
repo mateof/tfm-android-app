@@ -25,6 +25,7 @@ class AppRootViewModel @Inject constructor(
     private val capabilities: ServerCapabilities,
     private val prefs: ServerPreferences,
     private val player: PlayerConnection,
+    private val session: com.mateof.tfm.data.repo.UserSession,
     tracker: PlaybackTracker
 ) : ViewModel() {
 
@@ -42,6 +43,10 @@ class AppRootViewModel @Inject constructor(
     val playerNotices = tracker.notices
 
     init {
+        // Known to be a user (the gate asks): no live transfers nor events for it
+        viewModelScope.launch {
+            session.user.collect { if (!it.isAdmin) { hub.disconnect(); events.disconnect() } }
+        }
         // Changing server (or its key) in Setup/Settings reconnects everything.
         viewModelScope.launch {
             prefs.config
@@ -51,15 +56,20 @@ class AppRootViewModel @Inject constructor(
                 .collect {
                     if (prefs.current.configured) {
                         capabilities.refresh(force = true)
-                        hub.disconnect(); hub.connect()
-                        events.restart()
+                        session.load()
+                        hub.disconnect()
+                        // The live transfers and events are the administrator's
+                        if (session.user.value.isAdmin) {
+                            hub.connect()
+                            events.restart()
+                        }
                     }
                 }
         }
     }
 
     fun onAppVisible() {
-        if (!prefs.current.configured) return
+        if (!prefs.current.configured || !session.user.value.isAdmin) return
         hub.connect()
         events.connect()
         viewModelScope.launch { capabilities.refresh() }

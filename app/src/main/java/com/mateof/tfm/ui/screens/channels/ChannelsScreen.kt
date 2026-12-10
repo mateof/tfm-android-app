@@ -144,7 +144,7 @@ fun ChannelsScreen(navController: NavHostController, vm: ChannelsViewModel = hil
         containerColor = androidx.compose.ui.graphics.Color.Transparent,
         snackbarHost = { SnackbarHost(snackbarHostState) },
         floatingActionButton = {
-            ExtendedFloatingActionButton(
+            if (vm.isAdmin) ExtendedFloatingActionButton(
                 onClick = { showCreate = true },
                 icon = { Icon(Icons.Filled.Add, contentDescription = null) },
                 text = { Text("Canal") }
@@ -156,11 +156,14 @@ fun ChannelsScreen(navController: NavHostController, vm: ChannelsViewModel = hil
                 title = "Canales",
                 subtitle = if (state.channels.isNotEmpty()) "${state.channels.size} en esta vista" else null
             ) {
-                IconButton(onClick = { navController.navigate(Routes.SEARCH) }) {
-                    Icon(Icons.Outlined.TravelExplore, contentDescription = "Buscar en todos los canales")
-                }
-                IconButton(onClick = { showJoin = true }) {
-                    Icon(Icons.Outlined.GroupAdd, contentDescription = "Unirse por invitación")
+                // Searching every channel and joining new ones are the administrator's
+                if (vm.isAdmin) {
+                    IconButton(onClick = { navController.navigate(Routes.SEARCH) }) {
+                        Icon(Icons.Outlined.TravelExplore, contentDescription = "Buscar en todos los canales")
+                    }
+                    IconButton(onClick = { showJoin = true }) {
+                        Icon(Icons.Outlined.GroupAdd, contentDescription = "Unirse por invitación")
+                    }
                 }
                 IconButton(onClick = { navController.navigate(Routes.SETTINGS) }) {
                     Icon(Icons.Outlined.Settings, contentDescription = "Ajustes")
@@ -185,7 +188,7 @@ fun ChannelsScreen(navController: NavHostController, vm: ChannelsViewModel = hil
             val tabs = ChannelsTab.entries.filter {
                 it != ChannelsTab.HIDDEN || state.showHidden == true
             }
-            ScrollableTabRow(
+            if (vm.isAdmin) ScrollableTabRow(
                 selectedTabIndex = tabs.indexOf(state.tab).coerceAtLeast(0),
                 edgePadding = 8.dp,
                 containerColor = androidx.compose.ui.graphics.Color.Transparent,
@@ -212,7 +215,7 @@ fun ChannelsScreen(navController: NavHostController, vm: ChannelsViewModel = hil
                             Routes.files(channel.id.toString(), channel.name ?: "")
                         )
                     },
-                    onMore = { actionsFor = it }
+                    onMore = { if (vm.isAdmin) actionsFor = it }
                 )
                 state.tab == ChannelsTab.SHARED -> SharedBody(
                     shares = state.shares,
@@ -248,7 +251,7 @@ fun ChannelsScreen(navController: NavHostController, vm: ChannelsViewModel = hil
                                     Routes.files(channel.id.toString(), channel.name ?: "")
                                 )
                             },
-                            onMore = { actionsFor = channel }
+                            onMore = { if (vm.isAdmin) actionsFor = channel }
                         )
                     }
                     if (state.hasNext) {

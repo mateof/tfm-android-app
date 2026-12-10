@@ -317,7 +317,7 @@ fun LibraryItemScreen(navController: NavHostController, vm: LibraryItemViewModel
         ) {
             Icon(Icons.AutoMirrored.Filled.ArrowBack, "Atrás", tint = Color.White)
         }
-        state.item?.let { item ->
+        if (com.mateof.tfm.ui.LocalSessionUser.current.isAdmin) state.item?.let { item ->
             IconButton(
                 onClick = {
                     identify = IdentifyTarget(itemId = item.id, kind = item.kind, query = item.title, label = item.title)

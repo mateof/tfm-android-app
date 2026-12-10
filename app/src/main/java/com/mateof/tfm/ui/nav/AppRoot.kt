@@ -181,7 +181,10 @@ fun AppRoot(vm: AppRootViewModel = hiltViewModel()) {
     val loggedIn by vm.telegramLoggedIn.collectAsStateWithLifecycle()
     val features by vm.features.collectAsStateWithLifecycle()
     // Sections the server cannot back stay out of the navigation.
+    val user = com.mateof.tfm.ui.LocalSessionUser.current
     val tabs = TABS.filter { it.route != Routes.AUDIOBOOKS || Feature.AUDIOBOOKS in features }
+        // A user only has the library and the channels it was given
+        .filter { user.isAdmin || (it.route == Routes.LIBRARY && user.library) || (it.route == Routes.CHANNELS && user.hasChannels) }
     val snackbar = remember { SnackbarHostState() }
 
     // Tablets and unfolded foldables get a side rail instead of the bottom bar.
@@ -223,7 +226,7 @@ fun AppRoot(vm: AppRootViewModel = hiltViewModel()) {
         vm.playerNotices.collect { snackbar.showSnackbar(it, duration = SnackbarDuration.Short) }
     }
     LaunchedEffect(loggedIn) {
-        if (loggedIn == false && currentRoute != Routes.LOGIN && currentRoute != Routes.SETUP) {
+        if (loggedIn == false && user.isAdmin && currentRoute != Routes.LOGIN && currentRoute != Routes.SETUP) {
             val result = snackbar.showSnackbar(
                 "El servidor ha perdido la sesión de Telegram",
                 actionLabel = "Iniciar sesión",
