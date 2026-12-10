@@ -123,8 +123,18 @@ class SettingsViewModel @Inject constructor(
     private val updater: com.mateof.tfm.update.AppUpdater,
     private val videoPlayers: VideoPlayers,
     private val prefs: ServerPreferences,
-    private val capabilities: com.mateof.tfm.data.repo.ServerCapabilities
+    private val capabilities: com.mateof.tfm.data.repo.ServerCapabilities,
+    private val session: com.mateof.tfm.data.repo.UserSession
 ) : ViewModel() {
+
+    /** Signed in with a name and password: the app has a key of its own to give back. */
+    val signedInAsUser: Boolean get() = session.signedInAsUser
+
+    /** Signs this app out (its key is revoked). */
+    fun signOut(then: () -> Unit) = viewModelScope.launch {
+        session.signOut()
+        then()
+    }
 
     fun setThemeMode(mode: String) = viewModelScope.launch { prefs.saveThemeMode(mode) }
     fun setDynamicColor(on: Boolean) = viewModelScope.launch { prefs.saveDynamicColor(on) }
@@ -386,8 +396,10 @@ fun SettingsScreen(navController: NavHostController, vm: SettingsViewModel = hil
                 Spacer(Modifier.height(16.dp))
 
                 // --------------------------------------------------- server
+                val me = com.mateof.tfm.ui.LocalSessionUser.current
                 SectionCard(icon = { Icon(Icons.Outlined.Dns, null) }, title = "Servidor") {
                     InfoLine("URL", state.serverUrl)
+                    InfoLine("Usuario", if (me.isAdmin) "Administrador" else me.name)
                     state.serverVersion?.let { v ->
                         InfoLine("Versión", (v.currentVersion ?: "-") + if (v.isDevVersion) " (dev)" else "")
                         val latest = if (v.isDevVersion) v.latestDev else v.latestRelease
@@ -439,16 +451,22 @@ fun SettingsScreen(navController: NavHostController, vm: SettingsViewModel = hil
                         OutlinedButton(onClick = {
                             navController.navigate(Routes.SETUP)
                         }) { Text("Cambiar servidor") }
-                        OutlinedButton(onClick = {
+                        if (me.isAdmin) OutlinedButton(onClick = {
                             navController.navigate(Routes.SYSTEM)
                         }) { Text("Sistema y mantenimiento") }
+                        if (vm.signedInAsUser) OutlinedButton(onClick = {
+                            vm.signOut {
+                                navController.navigate(Routes.SETUP) { popUpTo(0) { inclusive = true } }
+                            }
+                        }) { Text("Cerrar sesión") }
                     }
                 }
 
                 Spacer(Modifier.height(16.dp))
 
                 // --------------------------------------------------- account
-                SectionCard(
+                // The Telegram account and the server settings are the administrator's
+                if (me.isAdmin) SectionCard(
                     icon = { Icon(Icons.Outlined.AccountCircle, null) },
                     title = "Cuenta de Telegram"
                 ) {
@@ -488,7 +506,7 @@ fun SettingsScreen(navController: NavHostController, vm: SettingsViewModel = hil
                 Spacer(Modifier.height(16.dp))
 
                 // ---------------------------------------------------- config
-                SectionCard(
+                if (me.isAdmin) SectionCard(
                     icon = { Icon(Icons.Outlined.Tune, null) },
                     title = "Configuración del servidor"
                 ) {

@@ -192,7 +192,8 @@ fun LibraryScreen(navController: NavHostController, vm: LibraryViewModel = hiltV
                 IconButton(onClick = { searching = !searching; if (!searching) vm.setSearch("") }) {
                     Icon(Icons.Outlined.Search, "Buscar en la biblioteca")
                 }
-                IconButton(onClick = { navController.navigate(Routes.LIBRARY_REVIEW) }) {
+                // Identifying files is the administrator's
+                if (com.mateof.tfm.ui.LocalSessionUser.current.isAdmin) IconButton(onClick = { navController.navigate(Routes.LIBRARY_REVIEW) }) {
                     Icon(Icons.Outlined.FactCheck, "Revisar la biblioteca")
                 }
                 IconButton(onClick = { navController.navigate(Routes.SETTINGS) }) {

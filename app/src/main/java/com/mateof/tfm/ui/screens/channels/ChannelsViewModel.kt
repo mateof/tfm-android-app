@@ -91,6 +91,7 @@ class ChannelsViewModel @Inject constructor(
     private val transfersApi: TransfersApi,
     private val configApi: com.mateof.tfm.data.api.ConfigApi,
     private val prefs: ServerPreferences,
+    private val session: com.mateof.tfm.data.repo.UserSession,
     events: com.mateof.tfm.data.signalr.EventsHubClient,
     @dagger.hilt.android.qualifiers.ApplicationContext private val appContext: android.content.Context
 ) : ViewModel() {
@@ -150,7 +151,11 @@ class ChannelsViewModel @Inject constructor(
     private val searchInput = MutableStateFlow("")
     private var loadJob: Job? = null
 
+    /** A user (not the administrator) only lists the channels it was given. */
+    val isAdmin: Boolean get() = session.user.value.isAdmin
+
     init {
+        if (!isAdmin) _state.value = _state.value.copy(tab = ChannelsTab.ALL)
         load()
         viewModelScope.launch {
             searchInput.drop(1).debounce(400).distinctUntilChanged().collect { load() }
@@ -163,6 +168,7 @@ class ChannelsViewModel @Inject constructor(
     }
 
     private fun loadShowHidden() {
+        if (!isAdmin) return
         viewModelScope.launch {
             runCatching { apiCall { configApi.get() } }
                 .onSuccess { c ->

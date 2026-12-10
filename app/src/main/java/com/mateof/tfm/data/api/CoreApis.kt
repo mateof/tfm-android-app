@@ -10,11 +10,15 @@ import com.mateof.tfm.data.model.SystemInfoDto
 import com.mateof.tfm.data.model.SystemMetricsDto
 import com.mateof.tfm.data.model.ServerVersionDto
 import com.mateof.tfm.data.model.CapabilitiesDto
+import com.mateof.tfm.data.model.DeviceSignInRequest
+import com.mateof.tfm.data.model.DeviceTokenDto
+import com.mateof.tfm.data.model.WebAuthStatusDto
 import com.mateof.tfm.data.model.TelegramUserDto
 import kotlinx.serialization.json.JsonObject
 import retrofit2.http.Body
 import retrofit2.http.DELETE
 import retrofit2.http.GET
+import retrofit2.http.Headers
 import retrofit2.http.PATCH
 import retrofit2.http.POST
 import retrofit2.http.Path
@@ -73,4 +77,19 @@ interface ConfigApi {
 
     @PATCH("api/v1/config")
     suspend fun patch(@Body body: JsonObject): ApiEnvelope<AppConfigDto>
+}
+
+/** The session of the app: who it is and its own key (`users`). */
+interface WebAuthApi {
+    @GET("api/v1/web-auth/status")
+    suspend fun status(): ApiEnvelope<WebAuthStatusDto>
+
+    /** Signs the app in with a name and password; the key is returned only once. */
+    @Headers("X-Requested-With: tfm")
+    @POST("api/v1/web-auth/devices")
+    suspend fun signIn(@Body body: DeviceSignInRequest): ApiEnvelope<DeviceTokenDto>
+
+    /** Signs this app out (revokes its key). */
+    @DELETE("api/v1/web-auth/devices/current")
+    suspend fun signOut(): ApiEnvelope<kotlinx.serialization.json.JsonElement?>
 }

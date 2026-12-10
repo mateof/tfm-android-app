@@ -96,6 +96,7 @@ class FilesViewModel @Inject constructor(
     private val externalOpener: ExternalOpener,
     private val videoPlayers: VideoPlayers,
     private val prefs: ServerPreferences,
+    private val session: com.mateof.tfm.data.repo.UserSession,
     private val events: EventsHubClient,
     private val deleteOps: com.mateof.tfm.data.repo.DeleteOperations,
     private val archiveOps: com.mateof.tfm.data.repo.ArchiveOperations,
@@ -112,6 +113,12 @@ class FilesViewModel @Inject constructor(
 
     /** Set when browsing an imported shared collection: read-only, downloads go with it. */
     val collectionId: String? = savedState.get<String>("collection")?.takeIf { it.isNotBlank() }
+
+    /** Only browse and play: an imported shared collection, or a user who is not the administrator. */
+    val readOnly: Boolean get() = collectionId != null || !isAdmin
+
+    /** Transfers to the server are the administrator's. */
+    val isAdmin: Boolean get() = session.user.value.isAdmin
     private var currentPath: String = savedState.get<String>("path") ?: "/"
 
     private val _state = MutableStateFlow(
@@ -187,7 +194,7 @@ class FilesViewModel @Inject constructor(
         }
         // A scan may already be running (started from the web or another
         // screen); pick it up so the banner and the auto-reload work.
-        if (collectionId == null) watchScan(announceStart = false)
+        if (!readOnly) watchScan(announceStart = false)
     }
 
     fun shareFileName(): String {

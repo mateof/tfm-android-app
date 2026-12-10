@@ -168,7 +168,7 @@ fun FilesScreen(navController: NavHostController, vm: FilesViewModel = hiltViewM
                         }
                     },
                     actions = {
-                        IconButton(onClick = {
+                        if (vm.isAdmin) IconButton(onClick = {
                             val ids = vm.selectedIdsForDownload()
                             if (vm.asksAutoExtract(ids)) autoExtractFor = ids else vm.downloadToServer(ids)
                         }) {
@@ -177,18 +177,20 @@ fun FilesScreen(navController: NavHostController, vm: FilesViewModel = hiltViewM
                         IconButton(onClick = { vm.downloadSelectionToDevice() }) {
                             Icon(Icons.Outlined.Download, "Descargar al dispositivo")
                         }
-                        IconButton(onClick = {
-                            copyMoveFor = state.selection.toList() to false
-                        }) {
-                            Icon(Icons.Outlined.ContentCopy, "Copiar")
-                        }
-                        IconButton(onClick = {
-                            copyMoveFor = state.selection.toList() to true
-                        }) {
-                            Icon(Icons.Outlined.DriveFileMove, "Mover")
-                        }
-                        IconButton(onClick = { deleteFor = state.selection.toList() }) {
-                            Icon(Icons.Outlined.Delete, "Eliminar")
+                        if (!vm.readOnly) {
+                            IconButton(onClick = {
+                                copyMoveFor = state.selection.toList() to false
+                            }) {
+                                Icon(Icons.Outlined.ContentCopy, "Copiar")
+                            }
+                            IconButton(onClick = {
+                                copyMoveFor = state.selection.toList() to true
+                            }) {
+                                Icon(Icons.Outlined.DriveFileMove, "Mover")
+                            }
+                            IconButton(onClick = { deleteFor = state.selection.toList() }) {
+                                Icon(Icons.Outlined.Delete, "Eliminar")
+                            }
                         }
                         IconButton(onClick = { showSelectMenu = true }) {
                             Icon(Icons.Filled.MoreVert, "Más")
@@ -244,7 +246,7 @@ fun FilesScreen(navController: NavHostController, vm: FilesViewModel = hiltViewM
                                 if (state.grid) "Ver como lista" else "Ver como cuadrícula"
                             )
                         }
-                        if (vm.collectionId == null) {
+                        if (!vm.readOnly) {
                             IconButton(onClick = {
                                 navController.navigate(Routes.chat(state.channelId, state.channelName))
                             }) { Icon(Icons.AutoMirrored.Outlined.Chat, "Chat del canal") }
@@ -262,10 +264,10 @@ fun FilesScreen(navController: NavHostController, vm: FilesViewModel = hiltViewM
                             descending = state.sortDescending,
                             onPick = { by, desc -> vm.setSort(by, desc) }
                         )
-                        if (vm.collectionId == null) IconButton(onClick = { showCreateFolder = true }) {
+                        if (!vm.readOnly) IconButton(onClick = { showCreateFolder = true }) {
                             Icon(Icons.Outlined.CreateNewFolder, "Nueva carpeta")
                         }
-                        if (vm.collectionId == null) IconButton(onClick = { showOverflow = true }) {
+                        if (!vm.readOnly) IconButton(onClick = { showOverflow = true }) {
                             Icon(Icons.Filled.MoreVert, "Más opciones")
                         }
                         DropdownMenu(
@@ -308,7 +310,7 @@ fun FilesScreen(navController: NavHostController, vm: FilesViewModel = hiltViewM
             }
         },
         floatingActionButton = {
-            if (vm.collectionId == null) FloatingActionButton(onClick = { pickFiles.launch("*/*") }) {
+            if (!vm.readOnly) FloatingActionButton(onClick = { pickFiles.launch("*/*") }) {
                 Icon(Icons.Outlined.UploadFile, "Subir fichero")
             }
         }
@@ -523,7 +525,7 @@ fun FilesScreen(navController: NavHostController, vm: FilesViewModel = hiltViewM
                     leadingContent = { Icon(Icons.Outlined.OfflinePin, null) },
                     modifier = Modifier.clickable { vm.saveOffline(listOf(file)); actionsFor = null }
                 )
-                ListItem(
+                if (vm.isAdmin) ListItem(
                     headlineContent = { Text("Añadir a playlist") },
                     leadingContent = { Icon(Icons.Outlined.PlaylistAdd, null) },
                     modifier = Modifier.clickable {
@@ -531,7 +533,7 @@ fun FilesScreen(navController: NavHostController, vm: FilesViewModel = hiltViewM
                     }
                 )
             }
-            ListItem(
+            if (vm.isAdmin) ListItem(
                 headlineContent = { Text("Descargar al servidor") },
                 leadingContent = { Icon(Icons.Outlined.CloudDownload, null) },
                 modifier = Modifier.clickable {
@@ -566,7 +568,7 @@ fun FilesScreen(navController: NavHostController, vm: FilesViewModel = hiltViewM
                     }
                 )
             }
-            if (vm.collectionId == null) {
+            if (!vm.readOnly) {
             ListItem(
                 headlineContent = { Text("Renombrar") },
                 leadingContent = { Icon(Icons.Outlined.Edit, null) },

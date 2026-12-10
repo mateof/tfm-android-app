@@ -34,6 +34,7 @@ import javax.inject.Inject
 class MainActivity : FragmentActivity() {
 
     @Inject lateinit var prefs: ServerPreferences
+    @Inject lateinit var session: com.mateof.tfm.data.repo.UserSession
 
     private val notificationPermission =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
@@ -71,10 +72,13 @@ class MainActivity : FragmentActivity() {
                 enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
                 onDispose { }
             }
+            val user by session.user.collectAsStateWithLifecycle()
             TfmTheme(mode = themeMode, dynamicColor = dynamicColor) {
-                Box(Modifier.fillMaxSize()) {
-                    AppRoot()
-                    if (locked) LockOverlay(onUnlock = ::authenticate)
+                androidx.compose.runtime.CompositionLocalProvider(com.mateof.tfm.ui.LocalSessionUser provides user) {
+                    Box(Modifier.fillMaxSize()) {
+                        AppRoot()
+                        if (locked) LockOverlay(onUnlock = ::authenticate)
+                    }
                 }
             }
         }

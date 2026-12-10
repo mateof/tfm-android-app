@@ -66,6 +66,7 @@ object AppModule {
 
     @Provides @Singleton fun provideSystemApi(r: Retrofit): SystemApi = r.create(SystemApi::class.java)
     @Provides @Singleton fun provideAuthApi(r: Retrofit): AuthApi = r.create(AuthApi::class.java)
+    @Provides @Singleton fun provideWebAuthApi(r: Retrofit): com.mateof.tfm.data.api.WebAuthApi = r.create(com.mateof.tfm.data.api.WebAuthApi::class.java)
     @Provides @Singleton fun provideConfigApi(r: Retrofit): ConfigApi = r.create(ConfigApi::class.java)
     @Provides @Singleton fun provideChannelsApi(r: Retrofit): ChannelsApi = r.create(ChannelsApi::class.java)
     @Provides @Singleton fun provideFilesApi(r: Retrofit): FilesApi = r.create(FilesApi::class.java)

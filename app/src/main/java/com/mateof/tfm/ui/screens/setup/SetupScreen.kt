@@ -1,5 +1,6 @@
 package com.mateof.tfm.ui.screens.setup
 
+import androidx.compose.material3.SegmentedButton
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -57,7 +58,8 @@ data class SetupUiState(
 @HiltViewModel
 class SetupViewModel @Inject constructor(
     private val prefs: ServerPreferences,
-    private val systemApi: SystemApi
+    private val systemApi: SystemApi,
+    private val session: com.mateof.tfm.data.repo.UserSession
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(SetupUiState())
@@ -66,7 +68,32 @@ class SetupViewModel @Inject constructor(
     init {
         viewModelScope.launch {
             val cfg = prefs.awaitLoaded()
-            _state.value = _state.value.copy(initialUrl = cfg.baseUrl, initialKey = cfg.apiKey)
+            // A user key is never shown: it is renewed by signing in again
+            val key = if (cfg.apiKey.startsWith(com.mateof.tfm.data.repo.UserSession.USER_KEY_PREFIX)) "" else cfg.apiKey
+            _state.value = _state.value.copy(initialUrl = cfg.baseUrl, initialKey = key)
+        }
+    }
+
+    /** Signs in with a name and password: the app gets a key of its own. */
+    fun signIn(url: String, username: String, password: String) {
+        val cleanUrl = url.trim().trimEnd('/')
+        viewModelScope.launch {
+            _state.value = _state.value.copy(loading = true, error = null)
+            val previous = prefs.current
+            runCatching { session.signIn(cleanUrl, username, password) }
+                .onSuccess { _state.value = _state.value.copy(loading = false, done = true) }
+                .onFailure { e ->
+                    if (previous.configured) prefs.save(previous.baseUrl, previous.apiKey)
+                    val api = e as? com.mateof.tfm.core.ApiException
+                    val message = when (api?.httpStatus) {
+                        401 -> "Usuario o contraseña incorrectos"
+                        404 -> "Este servidor no tiene usuarios: entra con la API key"
+                        409 -> "El servidor no tiene contraseña web: entra con la API key"
+                        429 -> "Demasiados intentos. Espera un poco"
+                        else -> e.userMessage()
+                    }
+                    _state.value = _state.value.copy(loading = false, error = message)
+                }
         }
     }
 
@@ -96,12 +123,17 @@ fun SetupScreen(navController: NavHostController, vm: SetupViewModel = hiltViewM
 
     var url by rememberSaveable { mutableStateOf("") }
     var key by rememberSaveable { mutableStateOf("") }
+    var asUser by rememberSaveable { mutableStateOf(true) }
+    var username by rememberSaveable { mutableStateOf("") }
+    var password by rememberSaveable { mutableStateOf("") }
     var prefilled by rememberSaveable { mutableStateOf(false) }
 
     LaunchedEffect(state.initialUrl, state.initialKey) {
         if (!prefilled && (state.initialUrl.isNotBlank() || state.initialKey.isNotBlank())) {
             url = state.initialUrl
             key = state.initialKey
+            // With a server API key the app keeps using it
+            asUser = state.initialKey.isBlank()
             prefilled = true
         }
     }
@@ -147,13 +179,47 @@ fun SetupScreen(navController: NavHostController, vm: SetupViewModel = hiltViewM
             modifier = Modifier.fillMaxWidth()
         )
         Spacer(Modifier.height(12.dp))
-        OutlinedTextField(
-            value = key,
-            onValueChange = { key = it },
-            label = { Text("API key (vacío si el servidor no la exige)") },
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth()
-        )
+        androidx.compose.material3.SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+            SegmentedButton(
+                selected = asUser,
+                onClick = { asUser = true },
+                shape = androidx.compose.material3.SegmentedButtonDefaults.itemShape(0, 2)
+            ) { Text("Usuario") }
+            SegmentedButton(
+                selected = !asUser,
+                onClick = { asUser = false },
+                shape = androidx.compose.material3.SegmentedButtonDefaults.itemShape(1, 2)
+            ) { Text("API key") }
+        }
+        Spacer(Modifier.height(12.dp))
+        if (asUser) {
+            OutlinedTextField(
+                value = username,
+                onValueChange = { username = it },
+                label = { Text("Usuario") },
+                supportingText = { Text("Vacío o admin: el administrador, con la contraseña web") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+            Spacer(Modifier.height(8.dp))
+            OutlinedTextField(
+                value = password,
+                onValueChange = { password = it },
+                label = { Text("Contraseña") },
+                singleLine = true,
+                visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Password),
+                modifier = Modifier.fillMaxWidth()
+            )
+        } else {
+            OutlinedTextField(
+                value = key,
+                onValueChange = { key = it },
+                label = { Text("API key (vacío si el servidor no la exige)") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
 
         if (state.error != null) {
             Spacer(Modifier.height(16.dp))
@@ -167,8 +233,8 @@ fun SetupScreen(navController: NavHostController, vm: SetupViewModel = hiltViewM
 
         Spacer(Modifier.height(24.dp))
         Button(
-            onClick = { vm.testAndSave(url, key) },
-            enabled = !state.loading && url.isNotBlank(),
+            onClick = { if (asUser) vm.signIn(url, username, password) else vm.testAndSave(url, key) },
+            enabled = !state.loading && url.isNotBlank() && (!asUser || password.isNotBlank()),
             modifier = Modifier.fillMaxWidth()
         ) {
             if (state.loading) {

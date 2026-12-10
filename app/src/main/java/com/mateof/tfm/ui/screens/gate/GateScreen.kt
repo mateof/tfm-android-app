@@ -30,7 +30,8 @@ sealed interface GateState {
 @HiltViewModel
 class GateViewModel @Inject constructor(
     private val prefs: ServerPreferences,
-    private val authApi: AuthApi
+    private val authApi: AuthApi,
+    private val session: com.mateof.tfm.data.repo.UserSession
 ) : ViewModel() {
 
     private val _state = MutableStateFlow<GateState>(GateState.Loading)
@@ -46,6 +47,17 @@ class GateViewModel @Inject constructor(
             val cfg = prefs.awaitLoaded()
             if (!cfg.configured || cfg.baseUrl.isBlank()) {
                 _state.value = GateState.Go(Routes.SETUP)
+                return@launch
+            }
+            // A user (not the administrator) goes to what it was given; the Telegram session is not its business
+            session.load()
+            val user = session.user.value
+            if (!user.isAdmin) {
+                _state.value = when {
+                    user.library -> GateState.Go(Routes.LIBRARY)
+                    user.hasChannels -> GateState.Go(Routes.CHANNELS)
+                    else -> GateState.Error("El administrador todavía no te ha dado acceso a nada.")
+                }
                 return@launch
             }
             runCatching { apiCall { authApi.status() } }
