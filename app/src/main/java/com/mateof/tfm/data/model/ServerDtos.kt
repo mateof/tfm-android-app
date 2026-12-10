@@ -32,6 +32,8 @@ object Feature {
     const val ARCHIVES = "local.archives"
     const val AUTO_EXTRACT = "transfers.autoExtract"
     const val AUDIOBOOKS = "audiobooks"
+    /** "Mi lista", own lists and smart lists. */
+    const val LIBRARY_LISTS = "library.lists"
 }
 
 // ---------------------------------------------------------------------------

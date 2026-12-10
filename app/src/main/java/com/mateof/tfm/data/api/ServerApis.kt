@@ -107,6 +107,23 @@ interface LibraryApi {
     @GET("api/v1/library/items/{id}")
     suspend fun item(@Path("id") id: String): ApiEnvelope<LibraryItemDetailDto>
 
+    /** The lists of the user, "Mi lista" first (`library.lists`). */
+    @GET("api/v1/library/lists")
+    suspend fun lists(): ApiEnvelope<List<com.mateof.tfm.data.model.LibraryListDto>>
+
+    /** One list with its titles; `watchlist` is "Mi lista". */
+    @GET("api/v1/library/lists/{id}")
+    suspend fun list(@Path("id") id: String): ApiEnvelope<com.mateof.tfm.data.model.LibraryListDto>
+
+    @POST("api/v1/library/lists")
+    suspend fun createList(@Body body: com.mateof.tfm.data.model.LibraryListCreateRequest): ApiEnvelope<com.mateof.tfm.data.model.LibraryListDto>
+
+    @PUT("api/v1/library/lists/{id}/items/{itemId}")
+    suspend fun addToList(@Path("id") id: String, @Path("itemId") itemId: String): ApiEnvelope<kotlinx.serialization.json.JsonElement?>
+
+    @DELETE("api/v1/library/lists/{id}/items/{itemId}")
+    suspend fun removeFromList(@Path("id") id: String, @Path("itemId") itemId: String): ApiEnvelope<kotlinx.serialization.json.JsonElement?>
+
     @GET("api/v1/library/continue")
     suspend fun continueWatching(@Query("limit") limit: Int = 30): ApiEnvelope<List<LibraryFileDto>>
 

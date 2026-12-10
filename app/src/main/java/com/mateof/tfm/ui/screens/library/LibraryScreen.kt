@@ -1,5 +1,6 @@
 package com.mateof.tfm.ui.screens.library
 
+import androidx.compose.material.icons.outlined.Bookmarks
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -104,10 +105,13 @@ data class LibraryUiState(
     val movies: List<LibraryItemDto> = emptyList(),
     val series: List<LibraryItemDto> = emptyList(),
     val continueWatching: List<LibraryFileDto> = emptyList(),
+    /** "Mi lista" and the user's lists that have titles, with them (`library.lists`). */
+    val lists: List<com.mateof.tfm.data.model.LibraryListDto> = emptyList(),
     val search: String = ""
 ) {
     val visible: List<LibraryItemDto>
         get() {
+            if (kind == LISTS) return emptyList()
             val list = if (kind == LibraryKind.SERIES) series else movies
             val q = search.trim()
             return if (q.isEmpty()) list else list.filter { it.title.contains(q, ignoreCase = true) }
@@ -141,13 +145,21 @@ class LibraryViewModel @Inject constructor(
                     val movies = async { repo.items(LibraryKind.MOVIE) }
                     val series = async { repo.items(LibraryKind.SERIES) }
                     val cont = async { runCatching { repo.continueWatching() }.getOrDefault(emptyList()) }
-                    Triple(movies.await(), series.await(), cont.await())
+                    // Servers without lists answer 404: no lists
+                    val lists = async {
+                        runCatching {
+                            repo.lists().filter { it.count > 0 }.take(MAX_LISTS)
+                                .map { repo.list(if (it.isWatchlist) "watchlist" else it.id) }
+                        }.getOrDefault(emptyList())
+                    }
+                    Triple(movies.await(), series.await(), cont.await()) to lists.await()
                 }
-            }.onSuccess { (movies, series, cont) ->
+            }.onSuccess { (loaded, lists) ->
+                val (movies, series, cont) = loaded
                 _state.update {
                     it.copy(
                         loading = false, refreshing = false, unavailable = null,
-                        movies = movies, series = series, continueWatching = cont,
+                        movies = movies, series = series, continueWatching = cont, lists = lists,
                         kind = if (movies.isEmpty() && series.isNotEmpty()) LibraryKind.SERIES else it.kind
                     )
                 }
@@ -167,6 +179,10 @@ class LibraryViewModel @Inject constructor(
     fun play(file: LibraryFileDto): PlayAction =
         launcher.video(file.file, file.channelId.toString(), file.displayTitle())
 }
+
+/** The kind chip that shows the user's lists instead of movies or series. */
+const val LISTS = "lists"
+private const val MAX_LISTS = 10
 
 fun LibraryFileDto.displayTitle(): String {
     val title = item?.title ?: parsed.title.ifBlank { fileName }
@@ -266,9 +282,38 @@ fun LibraryScreen(navController: NavHostController, vm: LibraryViewModel = hiltV
                                     label = { Text("Series · ${state.series.size}") },
                                     leadingIcon = { Icon(Icons.Outlined.Tv, null, Modifier.size(18.dp)) }
                                 )
+                                if (state.lists.isNotEmpty()) FilterChip(
+                                    selected = state.kind == LISTS,
+                                    onClick = { vm.setKind(LISTS) },
+                                    label = { Text("Listas · ${state.lists.size}") },
+                                    leadingIcon = { Icon(Icons.Outlined.Bookmarks, null, Modifier.size(18.dp)) }
+                                )
                             }
                         }
-                        if (state.visible.isEmpty()) {
+                        if (state.kind == LISTS) {
+                            state.lists.forEach { list ->
+                                item(span = { GridItemSpan(maxLineSpan) }, key = "list-${list.id}") {
+                                    Column {
+                                        Text(
+                                            list.title,
+                                            style = MaterialTheme.typography.titleMedium,
+                                            modifier = Modifier.padding(start = 4.dp, top = 12.dp, bottom = 8.dp)
+                                        )
+                                        LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                            items(list.items.orEmpty(), key = { it.id }) { item ->
+                                                PosterCard(
+                                                    item = item,
+                                                    posterUrl = urls.absolute(item.posterUrl),
+                                                    modifier = Modifier.width(112.dp),
+                                                    onClick = { navController.navigate(Routes.libraryItem(item.id)) }
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        if (state.visible.isEmpty() && state.kind != LISTS) {
                             item(span = { GridItemSpan(maxLineSpan) }, key = "empty") {
                                 Box(Modifier.height(240.dp)) {
                                     EmptyState(
