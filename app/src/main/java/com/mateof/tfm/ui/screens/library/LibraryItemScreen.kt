@@ -1,5 +1,8 @@
 package com.mateof.tfm.ui.screens.library
 
+import androidx.compose.material.icons.automirrored.outlined.PlaylistAdd
+import androidx.compose.material.icons.outlined.BookmarkBorder
+import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -92,7 +95,9 @@ data class LibraryItemUiState(
     val item: LibraryItemDetailDto? = null,
     val season: Int? = null,
     val busy: Boolean = false,
-    val message: String? = null
+    val message: String? = null,
+    /** The user's own lists, to put the title in (`library.lists`). */
+    val lists: List<com.mateof.tfm.data.model.LibraryListDto> = emptyList()
 ) {
     val episodes: List<LibraryEpisodeDto>
         get() = item?.seasons?.firstOrNull { it.number == season }?.episodes.orEmpty()
@@ -120,6 +125,10 @@ class LibraryItemViewModel @Inject constructor(
                             ?: detail.nextUp?.season
                             ?: detail.seasons.firstOrNull()?.number
                         s.copy(loading = false, item = detail, season = season)
+                    }
+                    // A server with lists says where the title is
+                    if (detail.inLists != null) runCatching { repo.lists() }.onSuccess { all ->
+                        _state.update { it.copy(lists = all.filter { l -> l.manual && !l.isWatchlist }) }
                     }
                 }
                 .onFailure { e -> _state.update { it.copy(loading = false, error = e.userMessage()) } }
@@ -151,6 +160,39 @@ class LibraryItemViewModel @Inject constructor(
     fun play(file: LibraryFileDto): PlayAction =
         launcher.video(file.file, file.channelId.toString(), titleFor(file))
 
+    /** Puts the title in "Mi lista" or takes it out. */
+    fun toggleWatchlist() {
+        val item = _state.value.item ?: return
+        setInList("watchlist", !item.inWatchlist, if (item.inWatchlist) "Quitado de Mi lista" else "Añadido a Mi lista")
+    }
+
+    /** Puts the title in one of the user's lists or takes it out. */
+    fun toggleList(list: com.mateof.tfm.data.model.LibraryListDto) {
+        val item = _state.value.item ?: return
+        val inside = item.inLists.orEmpty().contains(list.id)
+        setInList(list.id, !inside, if (inside) "Quitado de ${list.title}" else "Añadido a ${list.title}")
+    }
+
+    /** Makes a list with this title in it. */
+    fun newListWithItem(name: String) {
+        val item = _state.value.item ?: return
+        if (name.isBlank()) return
+        viewModelScope.launch {
+            runCatching { repo.createList(name).also { repo.setInList(it.id, item.id, true) } }
+                .onSuccess { list -> _state.update { it.copy(message = "Añadido a ${list.title}") }; load() }
+                .onFailure { e -> _state.update { it.copy(message = e.userMessage()) } }
+        }
+    }
+
+    private fun setInList(listId: String, inList: Boolean, done: String) {
+        val item = _state.value.item ?: return
+        viewModelScope.launch {
+            runCatching { repo.setInList(listId, item.id, inList) }
+                .onSuccess { _state.update { it.copy(message = done) }; load() }
+                .onFailure { e -> _state.update { it.copy(message = e.userMessage()) } }
+        }
+    }
+
     fun toggleWatched() {
         val item = _state.value.item ?: return
         _state.update { it.copy(busy = true, message = null) }
@@ -171,6 +213,7 @@ fun LibraryItemScreen(navController: NavHostController, vm: LibraryItemViewModel
     val urls = rememberMediaUrls()
     val snackbar = remember { SnackbarHostState() }
     var identify by remember { mutableStateOf<IdentifyTarget?>(null) }
+    var listsOpen by remember { mutableStateOf(false) }
 
     // Reload on every visit: coming back from the player changes the progress.
     LaunchedEffect(Unit) { vm.load() }
@@ -231,6 +274,19 @@ fun LibraryItemScreen(navController: NavHostController, vm: LibraryItemViewModel
                                 modifier = Modifier.size(18.dp)
                             )
                             Text(if (item.watch.completed) "Vista" else "Marcar vista", Modifier.padding(start = 6.dp))
+                        }
+                        // Lists of the user (servers with `library.lists` say where the title is)
+                        if (item.inLists != null) {
+                            androidx.compose.material3.IconButton(onClick = vm::toggleWatchlist) {
+                                Icon(
+                                    if (item.inWatchlist) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder,
+                                    if (item.inWatchlist) "Quitar de Mi lista" else "Añadir a Mi lista",
+                                    tint = if (item.inWatchlist) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+                                )
+                            }
+                            androidx.compose.material3.IconButton(onClick = { listsOpen = true }) {
+                                Icon(Icons.AutoMirrored.Outlined.PlaylistAdd, "Añadir a una lista")
+                            }
                         }
                     }
                 }
@@ -333,6 +389,15 @@ fun LibraryItemScreen(navController: NavHostController, vm: LibraryItemViewModel
             }
         }
         SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))
+        if (listsOpen) state.item?.let { item ->
+            ListsSheet(
+                lists = state.lists,
+                inLists = item.inLists.orEmpty().toSet(),
+                onToggle = vm::toggleList,
+                onNew = { name -> vm.newListWithItem(name); listsOpen = false },
+                onDismiss = { listsOpen = false }
+            )
+        }
     }
 
     identify?.let { t ->
@@ -493,3 +558,40 @@ private fun EpisodeRow(
         }
     }
 }
+
+/** The user's own lists: tick to put the title in, or make a new one with it. */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@Composable
+private fun ListsSheet(
+    lists: List<com.mateof.tfm.data.model.LibraryListDto>,
+    inLists: Set<String>,
+    onToggle: (com.mateof.tfm.data.model.LibraryListDto) -> Unit,
+    onNew: (String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    var name by remember { mutableStateOf("") }
+    androidx.compose.material3.ModalBottomSheet(onDismissRequest = onDismiss) {
+        Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 24.dp)) {
+            Text("Añadir a una lista", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(bottom = 8.dp))
+            lists.forEach { list ->
+                val inside = list.id in inLists
+                androidx.compose.material3.ListItem(
+                    headlineContent = { Text(list.title) },
+                    leadingContent = { androidx.compose.material3.Checkbox(checked = inside, onCheckedChange = { onToggle(list) }) },
+                    modifier = Modifier.clickable { onToggle(list) }
+                )
+            }
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 8.dp)) {
+                androidx.compose.material3.OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it.take(60) },
+                    label = { Text("Nueva lista") },
+                    singleLine = true,
+                    modifier = Modifier.weight(1f)
+                )
+                androidx.compose.material3.TextButton(onClick = { onNew(name) }, enabled = name.isNotBlank()) { Text("Crear") }
+            }
+        }
+    }
+}
+

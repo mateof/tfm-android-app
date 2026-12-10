@@ -57,6 +57,24 @@ class LibraryRepository @Inject constructor(
         apiCall { api.item(id) }
     }
 
+    suspend fun lists(): List<com.mateof.tfm.data.model.LibraryListDto> = withContext(Dispatchers.IO) {
+        apiCall { api.lists() }
+    }
+
+    suspend fun list(id: String): com.mateof.tfm.data.model.LibraryListDto = withContext(Dispatchers.IO) {
+        apiCall { api.list(id) }
+    }
+
+    /** A new list of the user (by hand). */
+    suspend fun createList(name: String): com.mateof.tfm.data.model.LibraryListDto = withContext(Dispatchers.IO) {
+        apiCall { api.createList(com.mateof.tfm.data.model.LibraryListCreateRequest(name.trim())) }
+    }
+
+    /** Puts a title in a list, or takes it out. */
+    suspend fun setInList(listId: String, itemId: String, inList: Boolean) = withContext(Dispatchers.IO) {
+        com.mateof.tfm.core.apiCallNullable { if (inList) api.addToList(listId, itemId) else api.removeFromList(listId, itemId) }
+    }
+
     suspend fun continueWatching(): List<LibraryFileDto> = withContext(Dispatchers.IO) {
         apiCall { api.continueWatching() }
     }
