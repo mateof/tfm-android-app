@@ -57,6 +57,14 @@ class LibraryRepository @Inject constructor(
         apiCall { api.item(id) }
     }
 
+    suspend fun sagas(): List<com.mateof.tfm.data.model.SagaDto> = withContext(Dispatchers.IO) {
+        apiCall { api.sagas() }
+    }
+
+    suspend fun saga(id: String): com.mateof.tfm.data.model.SagaDetailDto = withContext(Dispatchers.IO) {
+        apiCall { api.saga(id) }
+    }
+
     suspend fun lists(): List<com.mateof.tfm.data.model.LibraryListDto> = withContext(Dispatchers.IO) {
         apiCall { api.lists() }
     }
