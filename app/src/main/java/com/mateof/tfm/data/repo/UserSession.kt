@@ -21,10 +21,12 @@ data class SessionUser(
     val name: String = "",
     val isAdmin: Boolean = true,
     val library: Boolean = true,
-    val channels: Set<Long> = emptySet()
+    val channels: Set<Long> = emptySet(),
+    /** Every channel that is not hidden (the server filters the list). */
+    val allChannels: Boolean = false
 ) {
     /** Channels it may browse: all of them for the administrator. */
-    val hasChannels: Boolean get() = isAdmin || channels.isNotEmpty()
+    val hasChannels: Boolean get() = isAdmin || allChannels || channels.isNotEmpty()
 
     companion object {
         fun of(user: WebAuthUserDto?): SessionUser =
@@ -33,7 +35,8 @@ data class SessionUser(
                 name = user.name,
                 isAdmin = false,
                 library = user.permissions?.sections?.contains("library") == true,
-                channels = user.permissions?.channels.orEmpty().toSet()
+                channels = user.permissions?.channels.orEmpty().toSet(),
+                allChannels = user.permissions?.allChannels == true
             )
     }
 }
