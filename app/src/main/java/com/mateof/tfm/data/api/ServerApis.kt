@@ -107,6 +107,14 @@ interface LibraryApi {
     @GET("api/v1/library/items/{id}")
     suspend fun item(@Path("id") id: String): ApiEnvelope<LibraryItemDetailDto>
 
+    /** The sagas of the library, by name (`library.sagas`). */
+    @GET("api/v1/library/collections")
+    suspend fun sagas(): ApiEnvelope<List<com.mateof.tfm.data.model.SagaDto>>
+
+    /** A saga with every movie of it. */
+    @GET("api/v1/library/collections/{id}")
+    suspend fun saga(@Path("id") id: String): ApiEnvelope<com.mateof.tfm.data.model.SagaDetailDto>
+
     /** The lists of the user, "Mi lista" first (`library.lists`). */
     @GET("api/v1/library/lists")
     suspend fun lists(): ApiEnvelope<List<com.mateof.tfm.data.model.LibraryListDto>>

@@ -1,5 +1,8 @@
 package com.mateof.tfm.ui.screens.library
 
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.material.icons.outlined.CollectionsBookmark
 import androidx.compose.material.icons.outlined.Bookmarks
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
@@ -107,11 +110,13 @@ data class LibraryUiState(
     val continueWatching: List<LibraryFileDto> = emptyList(),
     /** "Mi lista" and the user's lists that have titles, with them (`library.lists`). */
     val lists: List<com.mateof.tfm.data.model.LibraryListDto> = emptyList(),
+    /** The sagas of the library (`library.sagas`). */
+    val sagas: List<com.mateof.tfm.data.model.SagaDto> = emptyList(),
     val search: String = ""
 ) {
     val visible: List<LibraryItemDto>
         get() {
-            if (kind == LISTS) return emptyList()
+            if (kind == LISTS || kind == SAGAS) return emptyList()
             val list = if (kind == LibraryKind.SERIES) series else movies
             val q = search.trim()
             return if (q.isEmpty()) list else list.filter { it.title.contains(q, ignoreCase = true) }
@@ -152,14 +157,16 @@ class LibraryViewModel @Inject constructor(
                                 .map { repo.list(if (it.isWatchlist) "watchlist" else it.id) }
                         }.getOrDefault(emptyList())
                     }
-                    Triple(movies.await(), series.await(), cont.await()) to lists.await()
+                    val sagas = async { runCatching { repo.sagas() }.getOrDefault(emptyList()) }
+                    Triple(movies.await(), series.await(), cont.await()) to (lists.await() to sagas.await())
                 }
-            }.onSuccess { (loaded, lists) ->
+            }.onSuccess { (loaded, extra) ->
                 val (movies, series, cont) = loaded
+                val (lists, sagas) = extra
                 _state.update {
                     it.copy(
                         loading = false, refreshing = false, unavailable = null,
-                        movies = movies, series = series, continueWatching = cont, lists = lists,
+                        movies = movies, series = series, continueWatching = cont, lists = lists, sagas = sagas,
                         kind = if (movies.isEmpty() && series.isNotEmpty()) LibraryKind.SERIES else it.kind
                     )
                 }
@@ -182,6 +189,8 @@ class LibraryViewModel @Inject constructor(
 
 /** The kind chip that shows the user's lists instead of movies or series. */
 const val LISTS = "lists"
+/** The kind chip that shows the sagas. */
+const val SAGAS = "sagas"
 private const val MAX_LISTS = 10
 
 fun LibraryFileDto.displayTitle(): String {
@@ -268,7 +277,8 @@ fun LibraryScreen(navController: NavHostController, vm: LibraryViewModel = hiltV
                         item(span = { GridItemSpan(maxLineSpan) }, key = "kinds") {
                             Row(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                modifier = Modifier.padding(top = 8.dp)
+                                // Movies, series, sagas and lists may not fit a narrow phone
+                                modifier = Modifier.padding(top = 8.dp).horizontalScroll(rememberScrollState())
                             ) {
                                 FilterChip(
                                     selected = state.kind == LibraryKind.MOVIE,
@@ -282,12 +292,24 @@ fun LibraryScreen(navController: NavHostController, vm: LibraryViewModel = hiltV
                                     label = { Text("Series · ${state.series.size}") },
                                     leadingIcon = { Icon(Icons.Outlined.Tv, null, Modifier.size(18.dp)) }
                                 )
+                                if (state.sagas.isNotEmpty()) FilterChip(
+                                    selected = state.kind == SAGAS,
+                                    onClick = { vm.setKind(SAGAS) },
+                                    label = { Text("Sagas · ${state.sagas.size}") },
+                                    leadingIcon = { Icon(Icons.Outlined.CollectionsBookmark, null, Modifier.size(18.dp)) }
+                                )
                                 if (state.lists.isNotEmpty()) FilterChip(
                                     selected = state.kind == LISTS,
                                     onClick = { vm.setKind(LISTS) },
                                     label = { Text("Listas · ${state.lists.size}") },
                                     leadingIcon = { Icon(Icons.Outlined.Bookmarks, null, Modifier.size(18.dp)) }
                                 )
+                            }
+                        }
+                        if (state.kind == SAGAS) {
+                            val q = state.search.trim()
+                            items(state.sagas.filter { q.isEmpty() || it.name.contains(q, ignoreCase = true) }, key = { "saga-${it.id}" }) { saga ->
+                                SagaCard(saga, urls.absolute(saga.posterUrl)) { navController.navigate(Routes.librarySaga(saga.id)) }
                             }
                         }
                         if (state.kind == LISTS) {
@@ -313,7 +335,7 @@ fun LibraryScreen(navController: NavHostController, vm: LibraryViewModel = hiltV
                                 }
                             }
                         }
-                        if (state.visible.isEmpty() && state.kind != LISTS) {
+                        if (state.visible.isEmpty() && state.kind != LISTS && state.kind != SAGAS) {
                             item(span = { GridItemSpan(maxLineSpan) }, key = "empty") {
                                 Box(Modifier.height(240.dp)) {
                                     EmptyState(

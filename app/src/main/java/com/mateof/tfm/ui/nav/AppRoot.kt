@@ -117,6 +117,8 @@ object Routes {
 
     fun libraryItem(id: String) = "library/item/$id"
 
+    fun librarySaga(id: String) = "library/saga/${Uri.encode(id)}"
+
     /** [channelId] and [fileId] make the player save and restore the watch position. */
     fun video(url: String, title: String, channelId: String? = null, fileId: String? = null) =
         "video?url=${Uri.encode(url)}&title=${Uri.encode(title)}" +
@@ -367,6 +369,7 @@ fun AppRoot(vm: AppRootViewModel = hiltViewModel()) {
             composable(Routes.SYSTEM) { com.mateof.tfm.ui.screens.system.SystemScreen(navController) }
             composable(Routes.LIBRARY_REVIEW) { com.mateof.tfm.ui.screens.library.LibraryReviewScreen(navController) }
             composable("library/item/{id}") { LibraryItemScreen(navController) }
+            composable("library/saga/{id}") { com.mateof.tfm.ui.screens.library.LibrarySagaScreen(navController) }
             composable("video?url={url}&title={title}&channelId={channelId}&fileId={fileId}") {
                 VideoPlayerScreen(navController)
             }

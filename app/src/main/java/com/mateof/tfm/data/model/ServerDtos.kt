@@ -34,6 +34,8 @@ object Feature {
     const val AUDIOBOOKS = "audiobooks"
     /** "Mi lista", own lists and smart lists. */
     const val LIBRARY_LISTS = "library.lists"
+    /** The sagas (TMDB collections) of the library. */
+    const val LIBRARY_SAGAS = "library.sagas"
 }
 
 // ---------------------------------------------------------------------------

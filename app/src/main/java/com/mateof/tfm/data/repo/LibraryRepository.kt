@@ -57,6 +57,14 @@ class LibraryRepository @Inject constructor(
         apiCall { api.item(id) }
     }
 
+    suspend fun sagas(): List<com.mateof.tfm.data.model.SagaDto> = withContext(Dispatchers.IO) {
+        apiCall { api.sagas() }
+    }
+
+    suspend fun saga(id: String): com.mateof.tfm.data.model.SagaDetailDto = withContext(Dispatchers.IO) {
+        apiCall { api.saga(id) }
+    }
+
     suspend fun lists(): List<com.mateof.tfm.data.model.LibraryListDto> = withContext(Dispatchers.IO) {
         apiCall { api.lists() }
     }
@@ -75,8 +83,13 @@ class LibraryRepository @Inject constructor(
         com.mateof.tfm.core.apiCallNullable { if (inList) api.addToList(listId, itemId) else api.removeFromList(listId, itemId) }
     }
 
+    /**
+     * What was left half-watched, most recent first: one entry per title (the
+     * last episode of a series, not every one with some progress).
+     */
     suspend fun continueWatching(): List<LibraryFileDto> = withContext(Dispatchers.IO) {
         apiCall { api.continueWatching() }
+            .distinctBy { it.itemId ?: "${it.channelId}:${it.fileId}" }
     }
 
     suspend fun recent(): List<LibraryItemDto> = withContext(Dispatchers.IO) {

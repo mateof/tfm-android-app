@@ -277,3 +277,42 @@ data class LibraryListDto(
 
 @kotlinx.serialization.Serializable
 data class LibraryListCreateRequest(val name: String, val kind: String = "manual")
+
+/** A saga of the library: a TMDB collection with movies in it (`library.sagas`). */
+@kotlinx.serialization.Serializable
+data class SagaDto(
+    val id: String = "",
+    val name: String = "",
+    val posterUrl: String? = null,
+    val owned: Int = 0,
+    val watched: Int = 0,
+    val firstYear: Int? = null,
+    val lastYear: Int? = null
+) {
+    val years: String?
+        get() = firstYear?.let { first -> if (lastYear != null && lastYear != first) "$first–$lastYear" else "$first" }
+}
+
+/** A saga with every movie of it from TMDB, each with the library one when there is. */
+@kotlinx.serialization.Serializable
+data class SagaDetailDto(
+    val id: String = "",
+    val name: String = "",
+    val overview: String? = null,
+    val posterUrl: String? = null,
+    val backdropUrl: String? = null,
+    val parts: List<SagaPartDto> = emptyList(),
+    val total: Int = 0,
+    val owned: Int = 0
+)
+
+@kotlinx.serialization.Serializable
+data class SagaPartDto(
+    val providerId: String? = null,
+    val title: String = "",
+    val year: Int? = null,
+    val posterUrl: String? = null,
+    /** The movie in the library; null when it is not there. */
+    val item: LibraryItemDto? = null
+)
+
