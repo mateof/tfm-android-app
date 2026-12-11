@@ -75,8 +75,13 @@ class LibraryRepository @Inject constructor(
         com.mateof.tfm.core.apiCallNullable { if (inList) api.addToList(listId, itemId) else api.removeFromList(listId, itemId) }
     }
 
+    /**
+     * What was left half-watched, most recent first: one entry per title (the
+     * last episode of a series, not every one with some progress).
+     */
     suspend fun continueWatching(): List<LibraryFileDto> = withContext(Dispatchers.IO) {
         apiCall { api.continueWatching() }
+            .distinctBy { it.itemId ?: "${it.channelId}:${it.fileId}" }
     }
 
     suspend fun recent(): List<LibraryItemDto> = withContext(Dispatchers.IO) {
