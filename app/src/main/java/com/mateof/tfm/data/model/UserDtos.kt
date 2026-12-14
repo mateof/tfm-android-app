@@ -6,7 +6,33 @@ import kotlinx.serialization.Serializable
 @Serializable
 data class WebAuthStatusDto(
     val passwordSet: Boolean = false,
-    val user: WebAuthUserDto? = null
+    val user: WebAuthUserDto? = null,
+    /** The administrator's account has profiles: the app shows "¿Quién está viendo?". */
+    val hasProfiles: Boolean = false,
+    /** The profile in use: `default` for the administrator; null when one has to be chosen. */
+    val profileId: String? = null
+)
+
+/** A profile to choose: the administrator (`default`) or one of its profiles. */
+@Serializable
+data class ProfileDto(
+    val id: String = "",
+    val name: String = "",
+    val isAdmin: Boolean = false,
+    /** Choosing it asks for its PIN. */
+    val hasPin: Boolean = false
+)
+
+@Serializable
+data class ProfilesDto(
+    val profiles: List<ProfileDto> = emptyList(),
+    val activeId: String? = null
+)
+
+@Serializable
+data class SelectProfileRequest(
+    val profileId: String,
+    val pin: String? = null
 )
 
 @Serializable
@@ -14,6 +40,8 @@ data class WebAuthUserDto(
     val id: String = "",
     val name: String = "",
     val isAdmin: Boolean = true,
+    /** A profile of the administrator (no password of its own). */
+    val isProfile: Boolean = false,
     /** Null for the administrator, who sees everything. */
     val permissions: UserPermissionsDto? = null
 )
@@ -22,6 +50,8 @@ data class WebAuthUserDto(
 data class UserPermissionsDto(
     val sections: List<String> = emptyList(),
     val channels: List<Long> = emptyList(),
+    /** Every channel that is not hidden, also those added later. */
+    val allChannels: Boolean = false,
     val maxAge: Int? = null
 )
 

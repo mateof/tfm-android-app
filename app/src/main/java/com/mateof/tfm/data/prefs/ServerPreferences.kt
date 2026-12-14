@@ -71,6 +71,7 @@ class ServerPreferences @Inject constructor(
         val THEME_MODE = stringPreferencesKey("theme_mode")
         val DYNAMIC_COLOR = booleanPreferencesKey("dynamic_color")
         val SERVER_NOTIFICATIONS = booleanPreferencesKey("server_notifications")
+        val REMEMBER_PROFILE = booleanPreferencesKey("remember_profile")
         val FILES_GRID = booleanPreferencesKey("files_grid")
         val BACKUP_ENABLED = booleanPreferencesKey("backup_enabled")
         val BACKUP_CHANNEL = stringPreferencesKey("backup_channel")
@@ -178,6 +179,13 @@ class ServerPreferences @Inject constructor(
 
     suspend fun saveServerNotifications(value: Boolean) {
         context.dataStore.edit { it[Keys.SERVER_NOTIFICATIONS] = value }
+    }
+
+    /** "Recordar este perfil": the app opens with the last profile instead of asking. */
+    suspend fun awaitRememberProfile(): Boolean = context.dataStore.data.first()[Keys.REMEMBER_PROFILE] ?: false
+
+    suspend fun saveRememberProfile(value: Boolean) {
+        context.dataStore.edit { it[Keys.REMEMBER_PROFILE] = value }
     }
 
     suspend fun saveFilesGrid(value: Boolean) {

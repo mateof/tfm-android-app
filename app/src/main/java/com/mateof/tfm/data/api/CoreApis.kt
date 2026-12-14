@@ -89,6 +89,15 @@ interface WebAuthApi {
     @POST("api/v1/web-auth/devices")
     suspend fun signIn(@Body body: DeviceSignInRequest): ApiEnvelope<DeviceTokenDto>
 
+    /** The profiles this app may switch to (only for an app of the administrator). */
+    @GET("api/v1/web-auth/profiles")
+    suspend fun profiles(): ApiEnvelope<com.mateof.tfm.data.model.ProfilesDto>
+
+    /** Switches this app to a profile: `invalid_pin` (401) or `too_many_attempts` (429). */
+    @Headers("X-Requested-With: tfm")
+    @POST("api/v1/web-auth/profile")
+    suspend fun selectProfile(@Body body: com.mateof.tfm.data.model.SelectProfileRequest): ApiEnvelope<WebAuthStatusDto>
+
     /** Signs this app out (revokes its key). */
     @DELETE("api/v1/web-auth/devices/current")
     suspend fun signOut(): ApiEnvelope<kotlinx.serialization.json.JsonElement?>
