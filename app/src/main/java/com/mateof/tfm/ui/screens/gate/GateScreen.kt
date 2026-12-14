@@ -51,6 +51,11 @@ class GateViewModel @Inject constructor(
             }
             // A user (not the administrator) goes to what it was given; the Telegram session is not its business
             session.load()
+            // The administrator's account with profiles: who is watching?
+            if (session.mustChooseProfile()) {
+                _state.value = GateState.Go(Routes.PROFILES)
+                return@launch
+            }
             val user = session.user.value
             if (!user.isAdmin) {
                 _state.value = when {

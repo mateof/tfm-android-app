@@ -45,7 +45,11 @@ class AppRootViewModel @Inject constructor(
     init {
         // Known to be a user (the gate asks): no live transfers nor events for it
         viewModelScope.launch {
-            session.user.collect { if (!it.isAdmin) { hub.disconnect(); events.disconnect() } }
+            // Back to the administrator from a profile: they come back.
+            session.user.collect {
+                if (!it.isAdmin) { hub.disconnect(); events.disconnect() }
+                else if (prefs.current.configured) { hub.connect(); events.connect() }
+            }
         }
         // Changing server (or its key) in Setup/Settings reconnects everything.
         viewModelScope.launch {

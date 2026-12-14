@@ -88,6 +88,8 @@ import com.mateof.tfm.ui.screens.video.VideoPlayerScreen
 
 object Routes {
     const val GATE = "gate"
+    /** "¿Quién está viendo?". */
+    const val PROFILES = "profiles"
     const val SETUP = "setup"
     const val LOGIN = "login"
     const val CHANNELS = "channels"
@@ -200,6 +202,7 @@ fun AppRoot(vm: AppRootViewModel = hiltViewModel()) {
         currentRoute != null &&
         currentRoute != Routes.PLAYER && currentRoute != Routes.AUDIOBOOK_PLAYER &&
         currentRoute != Routes.GATE && currentRoute != Routes.SETUP && currentRoute != Routes.LOGIN &&
+        currentRoute != Routes.PROFILES &&
         !currentRoute.startsWith("video") &&
         !currentRoute.startsWith("image")
 
@@ -207,7 +210,8 @@ fun AppRoot(vm: AppRootViewModel = hiltViewModel()) {
     // Shared files and shortcuts wait until the app is past the gate/setup.
     val shared by IntentRouter.shared.collectAsStateWithLifecycle()
     val externalRoute by IntentRouter.route.collectAsStateWithLifecycle()
-    val pastSetup = currentRoute != null && currentRoute != Routes.GATE && currentRoute != Routes.SETUP && currentRoute != Routes.LOGIN
+    val pastSetup = currentRoute != null && currentRoute != Routes.GATE && currentRoute != Routes.SETUP && currentRoute != Routes.LOGIN &&
+        currentRoute != Routes.PROFILES
     LaunchedEffect(shared, externalRoute, pastSetup) {
         if (!pastSetup) return@LaunchedEffect
         if (shared.isNotEmpty()) navController.navigate(Routes.SHARE) { launchSingleTop = true }
@@ -349,6 +353,7 @@ fun AppRoot(vm: AppRootViewModel = hiltViewModel()) {
             popExitTransition = { popExit() }
         ) {
             composable(Routes.GATE) { GateScreen(navController) }
+            composable(Routes.PROFILES) { com.mateof.tfm.ui.screens.profiles.ProfilesScreen(navController) }
             composable(Routes.SETUP) { SetupScreen(navController) }
             composable(Routes.LOGIN) { LoginScreen(navController) }
             composable(Routes.CHANNELS) { ChannelsScreen(navController) }

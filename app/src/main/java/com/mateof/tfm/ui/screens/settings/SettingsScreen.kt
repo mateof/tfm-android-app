@@ -130,6 +130,9 @@ class SettingsViewModel @Inject constructor(
     /** Signed in with a name and password: the app has a key of its own to give back. */
     val signedInAsUser: Boolean get() = session.signedInAsUser
 
+    /** The administrator's account has profiles: "Cambiar de perfil". */
+    val profiles = session.profiles
+
     /** Signs this app out (its key is revoked). */
     fun signOut(then: () -> Unit) = viewModelScope.launch {
         session.signOut()
@@ -447,6 +450,11 @@ fun SettingsScreen(navController: NavHostController, vm: SettingsViewModel = hil
                         InfoLine("API key requerida", if (info.requiresApiKey) "Sí" else "No")
                     }
                     Spacer(Modifier.height(8.dp))
+                    val profiles by vm.profiles.collectAsStateWithLifecycle()
+                    if (profiles.available) {
+                        Button(onClick = { navController.navigate(Routes.PROFILES) }) { Text("Cambiar de perfil") }
+                        Spacer(Modifier.height(8.dp))
+                    }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedButton(onClick = {
                             navController.navigate(Routes.SETUP)
