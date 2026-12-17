@@ -8,6 +8,7 @@ import com.mateof.tfm.core.userMessage
 import com.mateof.tfm.data.api.ChannelsApi
 import com.mateof.tfm.data.api.TransfersApi
 import com.mateof.tfm.data.model.ChannelMessageDto
+import com.mateof.tfm.data.model.ChatTopicDto
 import com.mateof.tfm.data.model.ChatWindowDto
 import com.mateof.tfm.data.model.DownloadMessagesRequest
 import com.mateof.tfm.data.model.Feature
@@ -52,6 +53,10 @@ enum class MediaKind(val kind: String, val label: String, val grid: Boolean) {
 
 data class ChatUiState(
     val channelName: String = "",
+    // Set when the chat shows one topic of a group with topics.
+    val topicTitle: String? = null,
+    // Non-null while a group with topics shows its topic list instead of the history.
+    val topics: List<ChatTopicDto>? = null,
     val view: ChatView = ChatView.MESSAGES,
     // Oldest first.
     val messages: List<ChannelMessageDto> = emptyList(),
@@ -96,13 +101,26 @@ class ChatViewModel @Inject constructor(
 ) : ViewModel() {
 
     val channelId: String = savedState.get<String>("channelId") ?: ""
+    /** The topic shown, in a group with topics; null is the whole chat. */
+    val topicId: Int? = savedState.get<String>("topic")?.toIntOrNull()
+    private val startAt: Long? = savedState.get<String>("message")?.toLongOrNull()
+    // A message to show or a topic already chosen skip the topic list; so does
+    // a channel known not to be a group with topics (or opened as a whole group).
+    private val mayListTopics = topicId == null && startAt == null &&
+        savedState.get<String>("forum")?.toBooleanStrictOrNull() != false
+    private var topicsChecked = false
     private var oldestId: Long? = null
     private var newestId: Long? = null
     private var nonce = 0
     private var searchNext: Long? = null
     private var searchJob: Job? = null
 
-    private val _state = MutableStateFlow(ChatUiState(channelName = savedState.get<String>("name") ?: ""))
+    private val _state = MutableStateFlow(
+        ChatUiState(
+            channelName = savedState.get<String>("name") ?: "",
+            topicTitle = savedState.get<String>("topicTitle")?.takeIf { topicId != null && it.isNotBlank() }
+        )
+    )
     val state = _state.asStateFlow()
 
     private val _scroll = MutableSharedFlow<ScrollRequest>(extraBufferCapacity = 4)
@@ -112,9 +130,36 @@ class ChatViewModel @Inject constructor(
         viewModelScope.launch {
             val f = capabilities.refresh()
             _state.update { it.copy(canPlay = Feature.MESSAGES_CONTENT in f, canBrowse = Feature.MESSAGES_BROWSE in f) }
+            if (mayListTopics) listTopicsOrLoad(f)
         }
-        val start = savedState.get<String>("message")?.toLongOrNull()
-        if (start != null) loadAround(start) else loadLatest()
+        if (!mayListTopics) {
+            if (startAt != null) loadAround(startAt) else loadLatest()
+        }
+    }
+
+    // ----------------------------------------------------------------- topics
+
+    /** A group with topics opens on its topic list; any other chat (empty list) on its history. */
+    private fun listTopicsOrLoad(features: Set<String>) {
+        if (Feature.MESSAGES_TOPICS !in features) {
+            topicsChecked = true
+            loadLatest()
+            return
+        }
+        _state.update { it.copy(loading = true, error = null) }
+        viewModelScope.launch {
+            runCatching { apiCall { api.topics(channelId) } }
+                .onSuccess { topics ->
+                    topicsChecked = true
+                    if (topics.isEmpty()) loadLatest()
+                    else _state.update { it.copy(topics = topics, loading = false, error = null) }
+                }
+                .onFailure { e -> _state.update { it.copy(loading = false, error = e.userMessage()) } }
+        }
+    }
+
+    fun retry() {
+        if (mayListTopics && !topicsChecked) listTopicsOrLoad(capabilities.features.value) else loadLatest()
     }
 
     // ---------------------------------------------------------------- history
@@ -141,7 +186,7 @@ class ChatViewModel @Inject constructor(
     fun loadLatest() {
         _state.update { it.copy(loading = true, error = null, highlightId = null) }
         viewModelScope.launch {
-            runCatching { apiCall { api.messagesWindow(channelId) } }
+            runCatching { apiCall { api.messagesWindow(channelId, topicId = topicId) } }
                 .onSuccess { w ->
                     apply(w, replace = true, older = false)
                     w.items.firstOrNull()?.let { _scroll.tryEmit(ScrollRequest(it.id, ++nonce)) }
@@ -153,7 +198,7 @@ class ChatViewModel @Inject constructor(
     private fun loadAround(id: Long) {
         _state.update { it.copy(loading = it.messages.isEmpty(), error = null) }
         viewModelScope.launch {
-            runCatching { apiCall { api.messagesWindow(channelId, around = id) } }
+            runCatching { apiCall { api.messagesWindow(channelId, around = id, topicId = topicId) } }
                 .onSuccess { w ->
                     apply(w, replace = true, older = false)
                     _state.update { it.copy(highlightId = id) }
@@ -169,7 +214,7 @@ class ChatViewModel @Inject constructor(
         if (!s.hasOlder || s.loadingOlder || s.loading) return
         _state.update { it.copy(loadingOlder = true) }
         viewModelScope.launch {
-            runCatching { apiCall { api.messagesWindow(channelId, before = before) } }
+            runCatching { apiCall { api.messagesWindow(channelId, before = before, topicId = topicId) } }
                 .onSuccess { apply(it, replace = false, older = true) }
                 .onFailure { _state.update { it.copy(loadingOlder = false) } }
         }
@@ -181,7 +226,7 @@ class ChatViewModel @Inject constructor(
         if (!s.hasNewer || s.loadingNewer || s.loading) return
         _state.update { it.copy(loadingNewer = true) }
         viewModelScope.launch {
-            runCatching { apiCall { api.messagesWindow(channelId, after = after) } }
+            runCatching { apiCall { api.messagesWindow(channelId, after = after, topicId = topicId) } }
                 .onSuccess { apply(it, replace = false, older = false) }
                 .onFailure { _state.update { it.copy(loadingNewer = false) } }
         }
@@ -216,7 +261,7 @@ class ChatViewModel @Inject constructor(
         searchJob?.cancel()
         _state.update { it.copy(searching = true, results = emptyList(), resultIndex = -1) }
         searchJob = viewModelScope.launch {
-            runCatching { apiCall { api.searchMessages(channelId, q = q) } }
+            runCatching { apiCall { api.searchMessages(channelId, q = q, topicId = topicId) } }
                 .onSuccess { page ->
                     searchNext = page.nextOffsetId
                     val ids = page.items.map { it.id }
@@ -241,7 +286,7 @@ class ChatViewModel @Inject constructor(
         }
         val offset = searchNext ?: return
         viewModelScope.launch {
-            runCatching { apiCall { api.searchMessages(channelId, q = s.query.trim(), offsetId = offset) } }
+            runCatching { apiCall { api.searchMessages(channelId, q = s.query.trim(), offsetId = offset, topicId = topicId) } }
                 .onSuccess { page ->
                     searchNext = page.nextOffsetId
                     val more = page.items.map { it.id }
@@ -308,7 +353,7 @@ class ChatViewModel @Inject constructor(
 
     private fun loadCounts() {
         viewModelScope.launch {
-            runCatching { apiCall { api.messageCounts(channelId) } }
+            runCatching { apiCall { api.messageCounts(channelId, topicId) } }
                 .onSuccess { c ->
                     val first = MediaKind.entries.firstOrNull { it.count(c) > 0 } ?: MediaKind.PHOTOS
                     _state.update { it.copy(counts = c) }
@@ -329,7 +374,7 @@ class ChatViewModel @Inject constructor(
         if (s.mediaLoading || (!reset && s.mediaNext == null)) return
         _state.update { it.copy(mediaLoading = true) }
         viewModelScope.launch {
-            runCatching { apiCall { api.searchMessages(channelId, kind = kind.kind, offsetId = if (reset) null else s.mediaNext, limit = 60) } }
+            runCatching { apiCall { api.searchMessages(channelId, kind = kind.kind, offsetId = if (reset) null else s.mediaNext, limit = 60, topicId = topicId) } }
                 .onSuccess { page ->
                     _state.update {
                         if (it.mediaKind != kind) it

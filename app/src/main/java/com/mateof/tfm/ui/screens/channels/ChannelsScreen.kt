@@ -231,6 +231,8 @@ fun ChannelsScreen(navController: NavHostController, vm: ChannelsViewModel = hil
                     when (state.tab) {
                         ChannelsTab.MINE ->
                             "No eres propietario de ningún canal.\nCrea uno con el botón +."
+                        ChannelsTab.GROUPS ->
+                            if (state.search.isBlank()) "No estás en ningún grupo." else "Sin resultados"
                         ChannelsTab.HIDDEN ->
                             "No has ocultado ningún canal.\n" +
                                 "Usa «Ocultar canal» en el menú de un canal."
@@ -353,7 +355,7 @@ fun ChannelsScreen(navController: NavHostController, vm: ChannelsViewModel = hil
                 modifier = Modifier.clickable {
                     actionsFor = null
                     navController.navigate(
-                        Routes.chat(channel.id.toString(), channel.name ?: "")
+                        Routes.chat(channel.id.toString(), channel.name ?: "", forum = channel.isForum)
                     )
                 }
             )
@@ -877,6 +879,7 @@ private fun ChannelRow(
                     "Escaneando… " + (if (scan.newFiles > 0) "${scan.newFiles} nuevos" else "")
                 } else buildString {
                     append(channel.type ?: "canal")
+                    if (channel.isForum) append(" · con temas")
                     if (channel.isOwner) append(" · propio")
                 },
                 style = MaterialTheme.typography.bodySmall,

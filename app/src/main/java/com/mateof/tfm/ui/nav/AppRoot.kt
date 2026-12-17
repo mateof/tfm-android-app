@@ -111,9 +111,21 @@ object Routes {
     fun files(channelId: String, name: String, path: String = "/", collectionId: String? = null) =
         "files/$channelId?name=${Uri.encode(name)}&path=${Uri.encode(path)}&collection=${Uri.encode(collectionId ?: "")}"
 
-    /** The chat of a channel, optionally opened at [messageId]. */
-    fun chat(channelId: String, name: String, messageId: Long? = null) =
-        "chat/$channelId?name=${Uri.encode(name)}&message=${messageId ?: ""}"
+    /**
+     * The chat of a channel, optionally opened at [messageId]. A group with
+     * topics opens on its topic list unless [topicId] or [messageId] is given;
+     * [forum] says whether it is one (null: unknown, the chat asks the server)
+     * and false also opens the whole group.
+     */
+    fun chat(
+        channelId: String,
+        name: String,
+        messageId: Long? = null,
+        topicId: Int? = null,
+        topicTitle: String? = null,
+        forum: Boolean? = null
+    ) = "chat/$channelId?name=${Uri.encode(name)}&message=${messageId ?: ""}" +
+        "&topic=${topicId ?: ""}&topicTitle=${Uri.encode(topicTitle ?: "")}&forum=${forum ?: ""}"
 
     fun playlist(id: String) = "playlist/$id"
 
@@ -368,7 +380,9 @@ fun AppRoot(vm: AppRootViewModel = hiltViewModel()) {
             composable(Routes.AUDIOBOOK_PLAYER) { AudiobookPlayerScreen(navController) }
             composable(Routes.SEARCH) { SearchScreen(navController) }
             composable("files/{channelId}?name={name}&path={path}&collection={collection}") { FilesScreen(navController) }
-            composable("chat/{channelId}?name={name}&message={message}") { ChatScreen(navController) }
+            composable("chat/{channelId}?name={name}&message={message}&topic={topic}&topicTitle={topicTitle}&forum={forum}") {
+                ChatScreen(navController)
+            }
             composable("playlist/{id}") { PlaylistDetailScreen(navController) }
             composable(Routes.SHARE) { com.mateof.tfm.ui.screens.share.ShareTargetScreen(navController) }
             composable(Routes.SYSTEM) { com.mateof.tfm.ui.screens.system.SystemScreen(navController) }

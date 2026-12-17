@@ -89,8 +89,8 @@ private fun rememberChannelPickerDeps(): ChannelPickerEntryPoint {
 }
 
 /**
- * Bottom sheet that mirrors the main "Canales" screen — same 5 tabs (Míos,
- * Todos, Favoritos, Carpetas, Compartidos) and a search box — so the user
+ * Bottom sheet that mirrors the main "Canales" screen — same tabs (Míos,
+ * Todos, Favoritos, Grupos, Carpetas, Compartidos) and a search box — so the user
  * can pick any channel as an upload target instead of only the indexed ones.
  *
  * SHARED collections resolve to the underlying Telegram channel: uploading
@@ -137,6 +137,10 @@ fun ChannelPickerSheet(
             ChannelsTab.MINE -> loadChannels(
                 deps.channelsApi(), tab, effectiveQuery, listState, onlySaved = true
             ) { it.filter { c -> c.isOwner } }
+            // Indexed groups are upload targets like any other channel.
+            ChannelsTab.GROUPS -> loadChannels(
+                deps.channelsApi(), tab, effectiveQuery, listState, onlySaved = true
+            ) { ChannelsTab.GROUPS.keep(it) }
             ChannelsTab.ALL -> loadChannels(
                 deps.channelsApi(), tab, effectiveQuery, listState, onlySaved = true
             )

@@ -36,6 +36,8 @@ object Feature {
     const val LIBRARY_LISTS = "library.lists"
     /** The sagas (TMDB collections) of the library. */
     const val LIBRARY_SAGAS = "library.sagas"
+    /** Groups with topics: `isForum`, `GET channels/{id}/topics` and `topicId` on the message endpoints. */
+    const val MESSAGES_TOPICS = "messages.topics"
 }
 
 // ---------------------------------------------------------------------------
@@ -83,6 +85,18 @@ data class ChatWindowDto(
     // Ends of the window; they count unlisted service messages, so page with these.
     val oldestId: Long? = null,
     val newestId: Long? = null
+)
+
+/** A topic of a group with topics; [id] is what `topicId` takes ("General" is 1). */
+@Serializable
+data class ChatTopicDto(
+    val id: Int = 0,
+    val title: String = "",
+    // #rrggbb
+    val color: String? = null,
+    val lastMessageDate: String? = null,
+    val isPinned: Boolean = false,
+    val isClosed: Boolean = false
 )
 
 @Serializable

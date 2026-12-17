@@ -79,6 +79,8 @@ data class ChannelDto(
     val isHidden: Boolean = false,
     val imageUrl: String? = null,
     val hasDatabase: Boolean = false,
+    // A group with topics; only the channel list says so (false on older servers).
+    val isForum: Boolean = false,
     // details-only fields
     val fileCount: Long? = null,
     val folderCount: Long? = null,

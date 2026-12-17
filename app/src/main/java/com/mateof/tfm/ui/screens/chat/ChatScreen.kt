@@ -230,13 +230,24 @@ fun ChatScreen(navController: NavHostController, vm: ChatViewModel = hiltViewMod
                                     modifier = Modifier.size(36.dp)
                                 )
                                 Column(Modifier.padding(start = 10.dp)) {
-                                    Text(state.channelName.ifBlank { "Chat" }, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    Text("Mensajes y multimedia", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Text(
+                                        state.topicTitle ?: state.channelName.ifBlank { "Chat" },
+                                        style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        when {
+                                            state.topicTitle != null -> state.channelName.ifBlank { "Tema del grupo" }
+                                            state.topics != null -> "Temas del grupo"
+                                            else -> "Mensajes y multimedia"
+                                        },
+                                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1, overflow = TextOverflow.Ellipsis
+                                    )
                                 }
                             }
                         },
                         actions = {
-                            if (state.canBrowse && state.view == ChatView.MESSAGES) {
+                            if (state.canBrowse && state.view == ChatView.MESSAGES && state.topics == null) {
                                 IconButton(onClick = { vm.setSearchOpen(!state.searchOpen) }) {
                                     Icon(if (state.searchOpen) Icons.Outlined.Close else Icons.Outlined.Search, "Buscar en este chat")
                                 }
@@ -247,7 +258,7 @@ fun ChatScreen(navController: NavHostController, vm: ChatViewModel = hiltViewMod
                         }
                     )
                 }
-                if (state.canBrowse) {
+                if (state.canBrowse && state.topics == null) {
                     SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
                         ChatView.entries.forEachIndexed { i, v ->
                             SegmentedButton(
@@ -290,7 +301,7 @@ fun ChatScreen(navController: NavHostController, vm: ChatViewModel = hiltViewMod
         },
         floatingActionButton = {
             AnimatedVisibility(
-                visible = state.view == ChatView.MESSAGES && (awayFromBottom || state.hasNewer),
+                visible = state.view == ChatView.MESSAGES && state.topics == null && (awayFromBottom || state.hasNewer),
                 enter = scaleIn() + fadeIn(), exit = scaleOut() + fadeOut()
             ) {
                 SmallFloatingActionButton(onClick = vm::goToLatest) { Icon(Icons.Filled.KeyboardArrowDown, "Ir al último mensaje") }
@@ -299,11 +310,23 @@ fun ChatScreen(navController: NavHostController, vm: ChatViewModel = hiltViewMod
     ) { padding ->
         AuroraBackground(Modifier.fillMaxSize()) {
             Box(Modifier.fillMaxSize().padding(padding)) {
-                when (state.view) {
+                val topics = state.topics
+                if (topics != null) {
+                    TopicList(
+                        topics = topics,
+                        onTopic = { t ->
+                            navController.navigate(Routes.chat(vm.channelId, state.channelName, topicId = t.id, topicTitle = t.title))
+                        },
+                        onWholeGroup = { navController.navigate(Routes.chat(vm.channelId, state.channelName, forum = false)) }
+                    )
+                } else when (state.view) {
                     ChatView.MESSAGES -> when {
                         state.loading -> SkeletonList(rows = 6, leadingSize = 72.dp)
-                        state.error != null -> ErrorState(state.error!!, onRetry = vm::loadLatest)
-                        state.messages.isEmpty() -> EmptyState("Sin mensajes.\nEste chat aún no tiene mensajes.")
+                        state.error != null -> ErrorState(state.error!!, onRetry = vm::retry)
+                        state.messages.isEmpty() -> EmptyState(
+                            if (state.topicTitle != null) "Sin mensajes.\nEste tema aún no tiene mensajes."
+                            else "Sin mensajes.\nEste chat aún no tiene mensajes."
+                        )
                         else -> LazyColumn(
                             state = listState,
                             reverseLayout = true,
@@ -334,7 +357,7 @@ fun ChatScreen(navController: NavHostController, vm: ChatViewModel = hiltViewMod
                             }
                             item(key = "top") {
                                 if (state.loadingOlder) LoadingLine("Cargando mensajes anteriores")
-                                else if (!state.hasOlder) DaySeparator("Inicio del chat")
+                                else if (!state.hasOlder) DaySeparator(if (state.topicTitle != null) "Inicio del tema" else "Inicio del chat")
                             }
                         }
                     }
