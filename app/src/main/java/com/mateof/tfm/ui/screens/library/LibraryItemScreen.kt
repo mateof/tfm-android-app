@@ -446,6 +446,7 @@ private fun Hero(item: LibraryItemDetailDto, backdropUrl: String?, posterUrl: St
                     overflow = TextOverflow.Ellipsis
                 )
                 val meta = listOfNotNull(
+                    if (item.isDocumentary) "Documental" else null,
                     item.year?.toString(),
                     item.runtime?.takeIf { it > 0 }?.let { "${it / 60}h ${it % 60}min".removePrefix("0h ") },
                     if (item.isSeries && item.seasonCount > 0) "${item.seasonCount} temporadas" else null
