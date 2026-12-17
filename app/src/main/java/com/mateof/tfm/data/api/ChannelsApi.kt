@@ -110,7 +110,9 @@ interface ChannelsApi {
         @Query("q") q: String? = null,
         @Query("kind") kind: String? = null,
         @Query("offsetId") offsetId: Long? = null,
-        @Query("limit") limit: Int = 50
+        @Query("limit") limit: Int = 50,
+        // Only that topic of a group with topics (`messages.topics`).
+        @Query("topicId") topicId: Int? = null
     ): ApiEnvelope<MessagesPageDto>
 
     /** History before/after/around a message; no anchor = the newest messages. */
@@ -120,11 +122,19 @@ interface ChannelsApi {
         @Query("before") before: Long? = null,
         @Query("after") after: Long? = null,
         @Query("around") around: Long? = null,
-        @Query("limit") limit: Int = 50
+        @Query("limit") limit: Int = 50,
+        @Query("topicId") topicId: Int? = null
     ): ApiEnvelope<com.mateof.tfm.data.model.ChatWindowDto>
 
     @GET("api/v1/channels/{id}/messages/counts")
-    suspend fun messageCounts(@Path("id") id: String): ApiEnvelope<com.mateof.tfm.data.model.MessageCountsDto>
+    suspend fun messageCounts(
+        @Path("id") id: String,
+        @Query("topicId") topicId: Int? = null
+    ): ApiEnvelope<com.mateof.tfm.data.model.MessageCountsDto>
+
+    /** Topics of a group with topics, pinned first, then by latest message; empty for any other chat. */
+    @GET("api/v1/channels/{id}/topics")
+    suspend fun topics(@Path("id") id: String): ApiEnvelope<List<com.mateof.tfm.data.model.ChatTopicDto>>
 
     @GET("api/v1/channels/{id}/messages")
     suspend fun messages(

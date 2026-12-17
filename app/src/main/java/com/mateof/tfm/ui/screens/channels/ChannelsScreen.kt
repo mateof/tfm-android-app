@@ -353,7 +353,7 @@ fun ChannelsScreen(navController: NavHostController, vm: ChannelsViewModel = hil
                 modifier = Modifier.clickable {
                     actionsFor = null
                     navController.navigate(
-                        Routes.chat(channel.id.toString(), channel.name ?: "")
+                        Routes.chat(channel.id.toString(), channel.name ?: "", forum = channel.isForum)
                     )
                 }
             )
