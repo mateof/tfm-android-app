@@ -38,6 +38,8 @@ object Feature {
     const val LIBRARY_SAGAS = "library.sagas"
     /** Groups with topics: `isForum`, `GET channels/{id}/topics` and `topicId` on the message endpoints. */
     const val MESSAGES_TOPICS = "messages.topics"
+    /** Documentaries as their own library section: `kind=documentary` and `isDocumentary`. */
+    const val LIBRARY_DOCUMENTARIES = "library.documentaries"
 }
 
 // ---------------------------------------------------------------------------

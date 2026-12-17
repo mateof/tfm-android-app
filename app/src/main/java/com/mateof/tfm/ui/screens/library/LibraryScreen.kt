@@ -33,6 +33,7 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.outlined.Movie
+import androidx.compose.material.icons.outlined.VideoLibrary
 import androidx.compose.material.icons.outlined.FactCheck
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Settings
@@ -68,10 +69,12 @@ import androidx.navigation.NavHostController
 import com.mateof.tfm.core.userMessage
 import com.mateof.tfm.data.model.LibraryFileDto
 import com.mateof.tfm.data.model.LibraryItemDto
+import com.mateof.tfm.data.model.Feature
 import com.mateof.tfm.data.model.LibraryKind
 import com.mateof.tfm.data.repo.LibraryErrors
 import com.mateof.tfm.data.repo.LibraryRepository
 import com.mateof.tfm.data.repo.MediaUrls
+import com.mateof.tfm.data.repo.ServerCapabilities
 import com.mateof.tfm.ui.components.AuroraBackground
 import com.mateof.tfm.ui.components.Chiplet
 import com.mateof.tfm.ui.components.EmptyState
@@ -107,6 +110,10 @@ data class LibraryUiState(
     val kind: String = LibraryKind.MOVIE,
     val movies: List<LibraryItemDto> = emptyList(),
     val series: List<LibraryItemDto> = emptyList(),
+    /** Documentaries, only on servers with `library.documentaries`. */
+    val documentaries: List<LibraryItemDto> = emptyList(),
+    /** The server has the documentaries section (`library.documentaries`). */
+    val hasDocumentaries: Boolean = false,
     val continueWatching: List<LibraryFileDto> = emptyList(),
     /** "Mi lista" and the user's lists that have titles, with them (`library.lists`). */
     val lists: List<com.mateof.tfm.data.model.LibraryListDto> = emptyList(),
@@ -116,17 +123,49 @@ data class LibraryUiState(
 ) {
     val visible: List<LibraryItemDto>
         get() {
-            if (kind == LISTS || kind == SAGAS) return emptyList()
-            val list = if (kind == LibraryKind.SERIES) series else movies
+            val list = itemsOf(kind)
             val q = search.trim()
             return if (q.isEmpty()) list else list.filter { it.title.contains(q, ignoreCase = true) }
         }
+
+    /** The titles of one kind chip; lists and sagas have their own rows. */
+    fun itemsOf(kind: String): List<LibraryItemDto> = when (kind) {
+        LibraryKind.MOVIE -> movies
+        LibraryKind.SERIES -> series
+        LibraryKind.DOCUMENTARY -> documentaries
+        else -> emptyList()
+    }
+
+    /** "12 películas · 3 series · 4 documentales", documentaries only when the server has them. */
+    val summary: String?
+        get() {
+            if (movies.isEmpty() && series.isEmpty() && documentaries.isEmpty()) return null
+            return listOfNotNull(
+                "${movies.size} películas",
+                "${series.size} series",
+                if (hasDocumentaries) "${documentaries.size} documentales" else null
+            ).joinToString(" · ")
+        }
+}
+
+/** The chip to open on: the first of movies, series and documentaries with titles, else [current]. */
+fun firstKindWithItems(
+    current: String,
+    movies: List<LibraryItemDto>,
+    series: List<LibraryItemDto>,
+    documentaries: List<LibraryItemDto>
+): String = when {
+    movies.isNotEmpty() -> current
+    series.isNotEmpty() -> if (current == LibraryKind.MOVIE) LibraryKind.SERIES else current
+    documentaries.isNotEmpty() -> if (current == LibraryKind.MOVIE) LibraryKind.DOCUMENTARY else current
+    else -> current
 }
 
 @HiltViewModel
 class LibraryViewModel @Inject constructor(
     private val repo: LibraryRepository,
-    private val launcher: MediaLauncher
+    private val launcher: MediaLauncher,
+    private val capabilities: ServerCapabilities
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(LibraryUiState())
@@ -138,8 +177,10 @@ class LibraryViewModel @Inject constructor(
     fun setSearch(value: String) = _state.update { it.copy(search = value) }
 
     fun load(refresh: Boolean = false) {
-        _state.update { it.copy(loading = !refresh && it.movies.isEmpty() && it.series.isEmpty(), refreshing = refresh, error = null) }
+        _state.update { it.copy(loading = !refresh && it.movies.isEmpty() && it.series.isEmpty() && it.documentaries.isEmpty(), refreshing = refresh, error = null) }
         viewModelScope.launch {
+            // Never throws: a server without capabilities has no documentaries section.
+            val hasDocs = Feature.LIBRARY_DOCUMENTARIES in capabilities.refresh()
             runCatching {
                 val stats = repo.stats()
                 if (!stats.enabled) {
@@ -148,6 +189,7 @@ class LibraryViewModel @Inject constructor(
                 }
                 coroutineScope {
                     val movies = async { repo.items(LibraryKind.MOVIE) }
+                    val docs = async { if (hasDocs) repo.items(LibraryKind.DOCUMENTARY) else emptyList() }
                     val series = async { repo.items(LibraryKind.SERIES) }
                     val cont = async { runCatching { repo.continueWatching() }.getOrDefault(emptyList()) }
                     // Servers without lists answer 404: no lists
@@ -158,16 +200,21 @@ class LibraryViewModel @Inject constructor(
                         }.getOrDefault(emptyList())
                     }
                     val sagas = async { runCatching { repo.sagas() }.getOrDefault(emptyList()) }
-                    Triple(movies.await(), series.await(), cont.await()) to (lists.await() to sagas.await())
+                    Triple(movies.await(), series.await(), cont.await()) to Triple(lists.await(), sagas.await(), docs.await())
                 }
             }.onSuccess { (loaded, extra) ->
                 val (movies, series, cont) = loaded
-                val (lists, sagas) = extra
+                val (lists, sagas, docs) = extra
                 _state.update {
                     it.copy(
                         loading = false, refreshing = false, unavailable = null,
                         movies = movies, series = series, continueWatching = cont, lists = lists, sagas = sagas,
-                        kind = if (movies.isEmpty() && series.isNotEmpty()) LibraryKind.SERIES else it.kind
+                        documentaries = docs, hasDocumentaries = hasDocs,
+                        kind = firstKindWithItems(
+                            // A server without the section does not leave its chip selected.
+                            if (it.kind == LibraryKind.DOCUMENTARY && !hasDocs) LibraryKind.MOVIE else it.kind,
+                            movies, series, docs
+                        )
                     )
                 }
             }.onFailure { e ->
@@ -211,8 +258,7 @@ fun LibraryScreen(navController: NavHostController, vm: LibraryViewModel = hiltV
         Column(Modifier.fillMaxSize()) {
             ScreenHeader(
                 title = "Biblioteca",
-                subtitle = if (state.movies.isNotEmpty() || state.series.isNotEmpty())
-                    "${state.movies.size} películas · ${state.series.size} series" else null
+                subtitle = state.summary
             ) {
                 IconButton(onClick = { searching = !searching; if (!searching) vm.setSearch("") }) {
                     Icon(Icons.Outlined.Search, "Buscar en la biblioteca")
@@ -277,7 +323,7 @@ fun LibraryScreen(navController: NavHostController, vm: LibraryViewModel = hiltV
                         item(span = { GridItemSpan(maxLineSpan) }, key = "kinds") {
                             Row(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                // Movies, series, sagas and lists may not fit a narrow phone
+                                // Movies, series, documentaries, sagas and lists may not fit a narrow phone
                                 modifier = Modifier.padding(top = 8.dp).horizontalScroll(rememberScrollState())
                             ) {
                                 FilterChip(
@@ -291,6 +337,12 @@ fun LibraryScreen(navController: NavHostController, vm: LibraryViewModel = hiltV
                                     onClick = { vm.setKind(LibraryKind.SERIES) },
                                     label = { Text("Series · ${state.series.size}") },
                                     leadingIcon = { Icon(Icons.Outlined.Tv, null, Modifier.size(18.dp)) }
+                                )
+                                if (state.hasDocumentaries) FilterChip(
+                                    selected = state.kind == LibraryKind.DOCUMENTARY,
+                                    onClick = { vm.setKind(LibraryKind.DOCUMENTARY) },
+                                    label = { Text("Documentales · ${state.documentaries.size}") },
+                                    leadingIcon = { Icon(Icons.Outlined.VideoLibrary, null, Modifier.size(18.dp)) }
                                 )
                                 if (state.sagas.isNotEmpty()) FilterChip(
                                     selected = state.kind == SAGAS,
@@ -431,6 +483,8 @@ fun PosterCard(
         )
         Text(
             listOfNotNull(
+                // Mostly useful in lists and sagas, where documentaries mix with the rest.
+                if (item.isDocumentary) "Documental" else null,
                 item.year?.toString(),
                 if (item.kind == LibraryKind.SERIES && item.seasonCount > 0) "${item.seasonCount} temp." else null
             ).joinToString(" · "),
