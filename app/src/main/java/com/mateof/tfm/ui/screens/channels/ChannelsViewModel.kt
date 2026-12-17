@@ -35,9 +35,21 @@ enum class ChannelsTab(val label: String) {
     MINE("Míos"),
     ALL("Todos"),
     FAVORITES("Favoritos"),
+    // Groups and supergroups, with topics or not.
+    GROUPS("Grupos"),
     FOLDERS("Carpetas"),
     HIDDEN("Ocultos"),
-    SHARED("Compartidos")
+    SHARED("Compartidos");
+
+    /** The server cannot filter these tabs, so the whole list is read and filtered here. */
+    val filtersLocally: Boolean get() = this == MINE || this == GROUPS
+
+    /** What the tab keeps of the channel list. */
+    fun keep(items: List<ChannelDto>): List<ChannelDto> = when (this) {
+        MINE -> items.filter { it.isOwner }
+        GROUPS -> items.filter { it.type == "group" }
+        else -> items
+    }
 }
 
 /** A finished scan, ready to be shown to whoever asked for it. */
@@ -267,28 +279,40 @@ class ChannelsViewModel @Inject constructor(
     }
 
     private suspend fun loadChannelList(s: ChannelsUiState, more: Boolean) {
-        // "Míos" has no server-side owner filter, so we pull a large page and
-        // filter locally; paging is disabled for it.
-        val mine = s.tab == ChannelsTab.MINE
+        // "Míos" and "Grupos" have no server-side filter, so every page is
+        // pulled and filtered locally; paging is disabled for them.
+        val local = s.tab.filtersLocally
         val page = if (more) s.page + 1 else 1
         runCatching {
-            apiCallPaged {
-                api.list(
-                    favoritesOnly = s.tab == ChannelsTab.FAVORITES,
-                    search = s.search.ifBlank { null },
-                    page = page,
-                    pageSize = if (mine) 200 else 50
-                )
+            if (!local) {
+                apiCallPaged {
+                    api.list(
+                        favoritesOnly = s.tab == ChannelsTab.FAVORITES,
+                        search = s.search.ifBlank { null },
+                        page = page,
+                        pageSize = 50
+                    )
+                }
+            } else {
+                val all = ArrayList<ChannelDto>()
+                var p = 1
+                // 500 is the server's largest page; the cap only guards against a runaway loop.
+                while (p <= 20) {
+                    val got = apiCallPaged { api.list(search = s.search.ifBlank { null }, page = p, pageSize = 500) }
+                    all += got.items
+                    if (got.page?.hasNext != true) break
+                    p++
+                }
+                com.mateof.tfm.core.Paged(all.toList(), null)
             }
         }.onSuccess { paged ->
-            val filtered = if (mine) paged.items.filter { it.isOwner } else paged.items
-            val items = markIndexed(filtered)
+            val items = markIndexed(s.tab.keep(paged.items))
             _state.value = _state.value.copy(
                 loading = false,
                 loadingMore = false,
                 channels = if (more) _state.value.channels + items else items,
                 page = page,
-                hasNext = !mine && paged.page?.hasNext == true
+                hasNext = !local && paged.page?.hasNext == true
             )
         }.onFailure { e ->
             if (e is kotlinx.coroutines.CancellationException) return@onFailure
